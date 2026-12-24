@@ -41,3 +41,5 @@ Para aprovechar al máximo la arquitectura híbrida y agéntica, el cliente debe
 | **Duración por test** | 11.1 s | 8.31 s | **~25% más rápido** |
 | **Preparación de estado** | Navegación manual UI | `APIRequestContext` + cookie `user=<visitorId>` | Cero flakiness por UI |
 | **Ejecución en CI** | `ubuntu-latest` (Chromium) | `ubuntu-latest` (Chromium) | **38–55 s** en total |
+
+📊 **[Ver último reporte HTML de Playwright en vivo](https://mathandre.github.io/qa-agentic-framework/)**
