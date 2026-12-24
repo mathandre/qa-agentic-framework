@@ -1,3 +1,5 @@
+![Playwright CI](https://github.com/mathandre/qa-agentic-framework/actions/workflows/playwright.yml/badge.svg)
+
 ## Especificaciones Técnicas y Requisitos de Implementación
 
 ### 1. Stack y Entorno Base
@@ -31,3 +33,11 @@ Para aprovechar al máximo la arquitectura híbrida y agéntica, el cliente debe
 - **Gate de Pull Request:** Ejecutar únicamente suites críticas y rápidas (`PO-001` smoke + pruebas híbridas).
 - **Gestión de Bugs Conocidos:** Excluir temporalmente del gate en rojo los tests que documentan un defecto real abierto (`BUG_REAL`, ej. `PO-003`), manteniendo trazabilidad mediante el reporte del `Healer`.
 - **Evidencia Automática:** Retención de artefactos (`playwright-report/`, `test-results/`, `report.json` y `trace.zip`) por 14 días para triaje automatizado ante fallos.
+
+## Métricas de Rendimiento y ROI
+
+| **Métrica** | **100% UI (PO-001)** | **Híbrido API + UI (checkout-hybrid)** | **Impacto** |
+| --- | --- | --- | --- |
+| **Duración por test** | 11.1 s | 8.31 s | **~25% más rápido** |
+| **Preparación de estado** | Navegación manual UI | `APIRequestContext` + cookie `user=<visitorId>` | Cero flakiness por UI |
+| **Ejecución en CI** | `ubuntu-latest` (Chromium) | `ubuntu-latest` (Chromium) | **38–55 s** en total |
