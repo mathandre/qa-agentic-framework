@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      test_env:
+        description: 'Entorno de ejecución'
+        required: true
+        default: 'staging'
+        type: choice
+        options: [staging, qa, prod]
 
 permissions:
   contents: read
@@ -29,8 +36,10 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run critical checkout tests
+        env:
+          TEST_ENV: ${{ inputs.test_env || 'staging' }}
         run: >-
-          npx cross-env TEST_ENV=staging npx playwright test
+          npx playwright test
           tests/smoke/checkout.spec.ts
           tests/e2e/checkout-hybrid.spec.ts
           --project=chromium
