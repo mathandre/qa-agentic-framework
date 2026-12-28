@@ -44,6 +44,14 @@ jobs:
           tests/e2e/checkout-hybrid.spec.ts
           --project=chromium
 
+      - name: Upload evidence to Jira
+        if: always()
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: node scripts/upload-jira-evidence.js
+
       - name: Upload Playwright reports and test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
