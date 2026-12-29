@@ -67,6 +67,7 @@
     "rejected": "NO APROBADO",
     "pending": "PENDIENTE",
     "knownBug": "Defecto conocido",
+    "knownBugExcluded": "Defecto conocido (excluido)",
     "defectType": "Tipo de defecto",
     "duration": "Duración",
     "resolution": "Resolución",

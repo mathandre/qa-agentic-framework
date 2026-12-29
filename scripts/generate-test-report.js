@@ -144,6 +144,33 @@ function statusLabel(status, config) {
   return label(config, 'notAvailable');
 }
 
+function caseStatusLabel(testCase, config, excludedDefectTypes) {
+  if (
+    testCase.defectType === 'KNOWN_BUG' &&
+    excludedDefectTypes.has(testCase.defectType)
+  ) {
+    return label(config, 'knownBugExcluded');
+  }
+  if (excludedDefectTypes.has(testCase.defectType)) {
+    return label(config, 'excludedFromPassRate');
+  }
+  return statusLabel(testCase.status, config);
+}
+
+function stepDescription(step, caseId, config) {
+  const description = typeof step.description === 'string' ? step.description.trim() : '';
+  if (!description) return label(config, 'notAvailable');
+
+  const slugPrefix = new RegExp(`^${caseId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d+-`);
+  if (!slugPrefix.test(description)) return description;
+
+  return description
+    .replace(slugPrefix, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\bapi\b/gi, 'API')
+    .replace(/^\w/, (firstCharacter) => firstCharacter.toUpperCase());
+}
+
 function countStatuses(cases) {
   return {
     passed: cases.filter((testCase) => testCase.status === 'passed').length,
@@ -217,16 +244,17 @@ async function loadEvidence(item, warnings, config) {
   }
 }
 
-function evidenceCaption(item, index, config) {
+function evidenceCaption(item, index, caseId, config) {
   const dimensions = item.dimensions
     ? `${item.dimensions.width} × ${item.dimensions.height}`
     : label(config, 'notAvailable');
+  const description = stepDescription(item, caseId, config);
   return new Paragraph({
     keepNext: true,
     spacing: { before: 80, after: 100 },
     children: [
       new TextRun({
-        text: `${index + 1}. ${item.description || path.basename(item.path)} · ${item.channel} · ${dimensions}`,
+        text: `${index + 1}. ${description} · ${item.channel} · ${dimensions}`,
         size: 18,
         color: '475569',
       }),
@@ -234,13 +262,20 @@ function evidenceCaption(item, index, config) {
   });
 }
 
-function imageCell(item, index, width, config) {
+function imageCell(item, index, width, caseId, config) {
   if (!item) return cell(text(label(config, 'notAvailable')), width, { verticalAlign: VerticalAlign.TOP });
 
+  const isTallDesktopCapture =
+    item.channel === 'web-desktop' &&
+    item.dimensions &&
+    item.dimensions.height > item.dimensions.width;
+  const maxHeightPixels = isTallDesktopCapture
+    ? Math.round(EVIDENCE_MAX_HEIGHT_PIXELS * 0.92)
+    : EVIDENCE_MAX_HEIGHT_PIXELS;
   const transformation = imageTransformation(
     item.dimensions || { width: 1200, height: 800 },
     (width - 260) / TWIPS_PER_PIXEL,
-    EVIDENCE_MAX_HEIGHT_PIXELS,
+    maxHeightPixels,
   );
   return cell(
     [
@@ -260,7 +295,7 @@ function imageCell(item, index, width, config) {
           }),
         ],
       }),
-      evidenceCaption(item, index, config),
+      evidenceCaption(item, index, caseId, config),
     ],
     width,
     { verticalAlign: VerticalAlign.TOP },
@@ -300,8 +335,8 @@ function evidenceStepTables(testCase, loadedEvidence, config, color) {
       cantSplit: true,
       children: [
         cell(String(step.stepNumber), widths[0], { verticalAlign: VerticalAlign.TOP }),
-        cell(step.description, widths[1], { verticalAlign: VerticalAlign.TOP }),
-        imageCell(linkedEvidence?.item || null, linkedEvidence?.index || 0, widths[2], config),
+        cell(stepDescription(step, testCase.caseId, config), widths[1], { verticalAlign: VerticalAlign.TOP }),
+        imageCell(linkedEvidence?.item || null, linkedEvidence?.index || 0, widths[2], testCase.caseId, config),
       ],
     });
     const stepHeading = step.stepNumber === '—'
@@ -433,9 +468,7 @@ async function makeReport(config, manifest, outputPath) {
     `${testCase.caseId} — ${testCase.title}`,
     testCase.jiraKey,
     testCase.channel,
-    excludedDefectTypes.has(testCase.defectType)
-      ? label(config, 'knownBug')
-      : statusLabel(testCase.status, config),
+    caseStatusLabel(testCase, config, excludedDefectTypes),
     testCase.evidence.length
       ? `${testCase.evidence.length} ${label(config, testCase.evidence.length === 1 ? 'captureSingular' : 'capturePlural')}`
       : label(config, 'notAvailable'),
@@ -465,7 +498,7 @@ async function makeReport(config, manifest, outputPath) {
     content.push(
       heading(`${testCase.caseId} — ${testCase.title}`, HeadingLevel.HEADING_2, color),
       text(
-        `${label(config, 'jiraTicket')}: ${testCase.jiraKey} · ${label(config, 'channel')}: ${testCase.channel} · ${label(config, 'status')}: ${statusLabel(testCase.status, config)}`,
+        `${label(config, 'jiraTicket')}: ${testCase.jiraKey} · ${label(config, 'channel')}: ${testCase.channel} · ${label(config, 'status')}: ${caseStatusLabel(testCase, config, excludedDefectTypes)}`,
         { keepNext: true, run: { color: '475569', size: 18 } },
       ),
       buildTable(
@@ -474,7 +507,7 @@ async function makeReport(config, manifest, outputPath) {
           [label(config, 'jiraTicket'), testCase.jiraKey],
           [label(config, 'channel'), testCase.channel],
           [label(config, 'viewport'), formatViewport(testCase.viewport, config)],
-          [label(config, 'status'), statusLabel(testCase.status, config)],
+          [label(config, 'status'), caseStatusLabel(testCase, config, excludedDefectTypes)],
           [
             label(config, 'duration'),
             testCase.durationMs === null ? label(config, 'notAvailable') : `${testCase.durationMs} ms`,
