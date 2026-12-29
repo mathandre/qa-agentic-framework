@@ -22,11 +22,13 @@ const { validateManifest } = require('./validate-manifest');
 
 const ROOT = path.resolve(__dirname, '..');
 const CONTENT_WIDTH_TWIPS = 10440;
-const TWIPS_PER_PIXEL = 15;
-const DESKTOP_EVIDENCE_MAX_WIDTH_PIXELS = 260;
-const DESKTOP_EVIDENCE_MAX_HEIGHT_PIXELS = 180;
-const MOBILE_EVIDENCE_MAX_WIDTH_PIXELS = 170;
-const MOBILE_EVIDENCE_MAX_HEIGHT_PIXELS = 220;
+const STEP_TABLE_WIDTH_TWIPS = 8860;
+const STEP_COLUMN_WIDTHS = [760, 4200, 3900];
+const CENTIMETERS_TO_PIXELS = 96 / 2.54;
+const EVIDENCE_IMAGE_BOUNDS_CM = {
+  landscape: { width: 6, height: 5 },
+  portrait: { width: 5, height: 6 },
+};
 const TABLE_BORDER = {
   color: 'D8E0E7',
   style: BorderStyle.SINGLE,
@@ -91,12 +93,13 @@ function cell(content, width, options = {}) {
   });
 }
 
-function table(rows, widths) {
+function table(rows, widths, { width = CONTENT_WIDTH_TWIPS, alignment } = {}) {
   return new Table({
     rows,
-    width: { size: CONTENT_WIDTH_TWIPS, type: WidthType.DXA },
+    width: { size: width, type: WidthType.DXA },
     columnWidths: widths.map(Math.round),
     layout: TableLayoutType.FIXED,
+    alignment,
     borders: TABLE_BORDERS,
   });
 }
@@ -213,8 +216,8 @@ function imageTransformation(dimensions, maxWidthPixels, maxHeightPixels) {
     maxHeightPixels / dimensions.height,
   );
   return {
-    width: Math.max(1, Math.round(dimensions.width * ratio)),
-    height: Math.max(1, Math.round(dimensions.height * ratio)),
+    width: Math.max(1, Math.floor(dimensions.width * ratio)),
+    height: Math.max(1, Math.floor(dimensions.height * ratio)),
   };
 }
 
@@ -266,38 +269,34 @@ function evidenceCaption(item, caseId, config) {
   });
 }
 
-function evidenceGridCell(testCase, step, evidence, width, columns, config, color) {
-  const isDesktop = columns === 2;
-  const maxWidthPixels = isDesktop
-    ? DESKTOP_EVIDENCE_MAX_WIDTH_PIXELS
-    : MOBILE_EVIDENCE_MAX_WIDTH_PIXELS;
-  const maxHeightPixels = isDesktop
-    ? DESKTOP_EVIDENCE_MAX_HEIGHT_PIXELS
-    : MOBILE_EVIDENCE_MAX_HEIGHT_PIXELS;
-  const content = [
-    text(`${label(config, 'step')} ${step.stepNumber}`, {
-      keepNext: true,
-      spacing: { before: 0, after: 50 },
-      run: { bold: true, color, size: 18 },
-    }),
-    text(stepDescription(step, testCase.caseId, config), {
-      keepNext: Boolean(evidence),
-      spacing: { before: 0, after: 60 },
-      run: { size: 18 },
-    }),
-  ];
+function evidencePathKey(value) {
+  return String(value || '').replace(/\\/g, '/').toLowerCase();
+}
 
+function compactStepDescription(step, caseId, config) {
+  const description = stepDescription(step, caseId, config).replace(/\s+/g, ' ');
+  if (description.length <= 88) return description;
+  const shortened = description.slice(0, 85);
+  const lastSpace = shortened.lastIndexOf(' ');
+  return `${shortened.slice(0, lastSpace > 45 ? lastSpace : 85).trimEnd()}...`;
+}
+
+function evidenceStepCell(testCase, step, evidence, config) {
+  const content = [];
   if (evidence) {
+    const bounds = ['web-mobile', 'mobile-app'].includes(evidence.channel)
+      ? EVIDENCE_IMAGE_BOUNDS_CM.portrait
+      : EVIDENCE_IMAGE_BOUNDS_CM.landscape;
     const transformation = imageTransformation(
       evidence.dimensions || { width: 1200, height: 800 },
-      Math.min(maxWidthPixels, (width - 180) / TWIPS_PER_PIXEL),
-      maxHeightPixels,
+      bounds.width * CENTIMETERS_TO_PIXELS,
+      bounds.height * CENTIMETERS_TO_PIXELS,
     );
     content.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
         keepNext: true,
-        spacing: { before: 30, after: 30 },
+        spacing: { before: 20, after: 20 },
         children: [
           new ImageRun({
             data: evidence.data,
@@ -313,61 +312,61 @@ function evidenceGridCell(testCase, step, evidence, width, columns, config, colo
       evidenceCaption(evidence, testCase.caseId, config),
     );
   } else {
-    content.push(text(label(config, 'notAvailable'), { spacing: { before: 0, after: 60 } }));
+    content.push(text(label(config, 'notAvailable'), { alignment: AlignmentType.CENTER }));
   }
-
-  return cell(content, width, {
-    verticalAlign: VerticalAlign.TOP,
-    margins: { top: 60, bottom: 60, left: 80, right: 80 },
+  return cell(content, STEP_COLUMN_WIDTHS[2], {
+    verticalAlign: VerticalAlign.CENTER,
+    margins: { top: 55, bottom: 55, left: 65, right: 65 },
   });
 }
 
-function evidencePathKey(value) {
-  return String(value || '').replace(/\\/g, '/').toLowerCase();
-}
-
-function evidenceGridTable(testCase, loadedEvidence, config, color) {
-  const columns = testCase.channel === 'web-desktop' ? 2 : 3;
-  const baseWidth = Math.floor(CONTENT_WIDTH_TWIPS / columns);
-  const widths = Array.from({ length: columns }, (_, index) =>
-    index === columns - 1
-      ? CONTENT_WIDTH_TWIPS - baseWidth * (columns - 1)
-      : baseWidth,
-  );
+function evidenceStepTable(testCase, loadedEvidence, config, color) {
   const evidenceByPath = new Map(
     testCase.evidence.map((item, index) => [
       evidencePathKey(item.path),
-      { item: loadedEvidence[index], index },
+      loadedEvidence[index],
     ]),
   );
-  const rows = [];
-  for (let index = 0; index < testCase.steps.length; index += columns) {
-    const stepCells = testCase.steps.slice(index, index + columns).map((step, cellIndex) => {
-      const linkedEvidence = step.evidencePath
-        ? evidenceByPath.get(evidencePathKey(step.evidencePath))
-        : null;
-      return evidenceGridCell(
-        testCase,
-        step,
-        linkedEvidence?.item || null,
-        widths[cellIndex],
-        columns,
-        config,
-        color,
-      );
-    });
-    while (stepCells.length < columns) {
-      stepCells.push(cell('', widths[stepCells.length], {
-        verticalAlign: VerticalAlign.TOP,
-        margins: { top: 60, bottom: 60, left: 80, right: 80 },
-      }));
-    }
-    rows.push(new TableRow({
+  const header = new TableRow({
+    tableHeader: true,
+    cantSplit: true,
+    children: [
+      label(config, 'step'),
+      label(config, 'description'),
+      label(config, 'evidence'),
+    ].map((value, index) =>
+      headerCell(value, STEP_COLUMN_WIDTHS[index], color, {
+        margins: { top: 55, bottom: 55, left: 40, right: 40 },
+      }),
+    ),
+  });
+  const steps = testCase.steps.length
+    ? testCase.steps
+    : [{ stepNumber: '-', description: label(config, 'notAvailable') }];
+  const rows = steps.map((step) => {
+    const evidence = step.evidencePath
+      ? evidenceByPath.get(evidencePathKey(step.evidencePath))
+      : null;
+    return new TableRow({
       cantSplit: true,
-      children: stepCells,
-    }));
-  }
-  return rows.length ? table(rows, widths) : null;
+      children: [
+        cell(String(step.stepNumber), STEP_COLUMN_WIDTHS[0], {
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { top: 55, bottom: 55, left: 40, right: 40 },
+        }),
+        cell(compactStepDescription(step, testCase.caseId, config), STEP_COLUMN_WIDTHS[1], {
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { top: 55, bottom: 55, left: 65, right: 65 },
+        }),
+        evidenceStepCell(testCase, step, evidence, config),
+      ],
+    });
+  });
+  return table(
+    [header, ...rows],
+    STEP_COLUMN_WIDTHS,
+    { width: STEP_TABLE_WIDTH_TWIPS, alignment: AlignmentType.CENTER },
+  );
 }
 
 async function makeReport(config, manifest, outputPath) {
@@ -548,16 +547,12 @@ async function makeReport(config, manifest, outputPath) {
     for (const item of testCase.evidence) {
       loadedEvidence.push(await loadEvidence(item, warnings, config));
     }
-    if (testCase.steps.length > 0) {
-      content.push(
-        heading(label(config, 'evidenceSteps'), HeadingLevel.HEADING_3, color, {
-          pageBreakBefore: true,
-        }),
-        evidenceGridTable(testCase, loadedEvidence, config, color),
-      );
-    } else {
-      content.push(text(label(config, 'notAvailable')));
-    }
+    content.push(
+      heading(label(config, 'evidenceSteps'), HeadingLevel.HEADING_3, color, {
+        keepNext: true,
+      }),
+      evidenceStepTable(testCase, loadedEvidence, config, color),
+    );
   }
 
   content.push(heading(label(config, 'knownDefects'), HeadingLevel.HEADING_1, color));
