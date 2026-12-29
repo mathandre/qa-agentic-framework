@@ -10,3 +10,8 @@ node_modules/
 /playwright/.cache/
 /playwright/.auth/
 /evidence/
+!/evidence/
+/evidence/*
+!/evidence/manifest.example.json
+/config/report.config.json
+/artifacts/

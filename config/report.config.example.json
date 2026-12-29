@@ -1,0 +1,93 @@
+{
+  "companyName": "Example Technology Client",
+  "companyShortName": "CLIENT",
+  "logoPath": null,
+  "themeColor": "245A73",
+  "fontFamily": "Liberation Sans",
+  "projectCode": "PROJ-EXAMPLE",
+  "projectName": "Sample QA Release",
+  "packageCode": "1.0.0",
+  "packageDescription": "Example release package",
+  "environmentMode": "staging",
+  "approvers": [
+    {
+      "name": "Approver One",
+      "role": "QA Lead"
+    }
+  ],
+  "releaseWindow": {
+    "start": "2026-01-01",
+    "end": "2026-01-02"
+  },
+  "footerText": "Confidential - prepared for the configured client",
+  "language": "es",
+  "labels": {
+    "reportTitle": "Informe de cierre QA",
+    "versionControl": "Control de versiones",
+    "executiveSummary": "Resumen ejecutivo",
+    "traceability": "Matriz de trazabilidad",
+    "testCases": "Casos de prueba",
+    "knownDefects": "Defectos conocidos",
+    "discrepancies": "Discrepancias",
+    "agreements": "Acuerdos",
+    "technicalAppendix": "Anexo técnico",
+    "participants": "Participantes y aprobadores",
+    "company": "Empresa",
+    "project": "Proyecto",
+    "projectCode": "Código de proyecto",
+    "package": "Paquete",
+    "packageCode": "Código de paquete",
+    "environment": "Entorno",
+    "generatedAt": "Generado",
+    "releaseWindow": "Ventana de pase",
+    "approver": "Aprobador",
+    "role": "Rol",
+    "version": "Versión",
+    "date": "Fecha",
+    "case": "Caso",
+    "jiraTicket": "Ticket Jira",
+    "channel": "Canal",
+    "status": "Estado",
+    "evidence": "Evidencias",
+    "markdownReport": "Reporte Markdown",
+    "viewport": "Viewport",
+    "step": "Paso",
+    "description": "Descripción",
+    "result": "Resultado",
+    "testCount": "Casos incluidos en el cálculo",
+    "passedCount": "Aprobados",
+    "failedCount": "Fallidos",
+    "skippedCount": "Omitidos",
+    "passRate": "Pass Rate",
+    "verdict": "Veredicto de cierre",
+    "approved": "APROBADO",
+    "rejected": "NO APROBADO",
+    "pending": "PENDIENTE",
+    "knownBug": "Defecto conocido",
+    "defectType": "Tipo de defecto",
+    "duration": "Duración",
+    "resolution": "Resolución",
+    "missingEvidence": "Evidencia faltante",
+    "warnings": "Advertencias",
+    "ciRun": "Ejecución CI",
+    "pagesReport": "Reporte publicado",
+    "notAvailable": "No disponible",
+    "noEvidence": "Sin evidencias adjuntas",
+    "noApprovers": "Sin aprobadores configurados",
+    "passed": "Aprobado",
+    "failed": "Fallido",
+    "skipped": "Omitido"
+  },
+  "environmentRules": {
+    "approvalEnvironments": [
+      "staging",
+      "qa"
+    ],
+    "minimumPassRate": 100,
+    "excludeDefectTypesFromPassRate": [
+      "KNOWN_BUG"
+    ]
+  },
+  "ciUrl": "",
+  "pagesUrl": ""
+}

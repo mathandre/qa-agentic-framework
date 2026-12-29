@@ -52,6 +52,30 @@ jobs:
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
         run: node scripts/upload-jira-evidence.js
 
+      - name: Load optional white-label report configuration
+        if: always()
+        env:
+          REPORT_CONFIG_JSON: ${{ secrets.REPORT_CONFIG_JSON }}
+        run: |
+          if [ -n "$REPORT_CONFIG_JSON" ]; then
+            node -e 'const fs = require("node:fs"); const config = JSON.parse(process.env.REPORT_CONFIG_JSON); fs.writeFileSync("config/report.config.json", `${JSON.stringify(config, null, 2)}\n`);'
+          fi
+
+      - name: Install LibreOffice Writer
+        if: always()
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libreoffice-writer
+
+      - name: Generate QA closure reports
+        if: always()
+        env:
+          TEST_ENV: ${{ inputs.test_env || 'staging' }}
+          REPORT_PAGES_URL: ${{ vars.REPORT_PAGES_URL }}
+        run: |
+          npm run report:manifest
+          npm run report:pdf
+
       - name: Upload Playwright reports and test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -60,6 +84,9 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            evidence/manifest.json
+            artifacts/reporte-cierre.docx
+            artifacts/reporte-cierre.pdf
           if-no-files-found: warn
           retention-days: 14
 

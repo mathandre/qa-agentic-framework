@@ -1,0 +1,167 @@
+{
+  "schemaVersion": "1.0",
+  "generatedAt": "2026-01-02T12:00:00.000Z",
+  "project": {
+    "projectCode": "PROJ-EXAMPLE",
+    "projectName": "Sample QA Release",
+    "packageCode": "1.0.0",
+    "packageDescription": "Example release package",
+    "environment": "staging",
+    "ciUrl": "",
+    "pagesUrl": ""
+  },
+  "cases": [
+    {
+      "caseId": "PO-001",
+      "jiraKey": "TC-001",
+      "title": "Example desktop purchase flow",
+      "channel": "web-desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "status": "passed",
+      "durationMs": null,
+      "markdownReport": "DEMO-101/PO-001-report.md",
+      "evidence": [
+        {
+          "path": "DEMO-101/PO-001-01-entry-home.png",
+          "channel": "web-desktop",
+          "description": "Entry page",
+          "exists": true
+        }
+      ],
+      "steps": [
+        {
+          "stepNumber": 1,
+          "description": "Open the application entry page",
+          "channel": "web-desktop",
+          "evidencePath": "DEMO-101/PO-001-01-entry-home.png"
+        }
+      ],
+      "defectType": null,
+      "defectDescription": ""
+    },
+    {
+      "caseId": "PO-006",
+      "jiraKey": "TC-006",
+      "title": "Example desktop checkout flow",
+      "channel": "web-desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "status": "passed",
+      "durationMs": null,
+      "markdownReport": "DEMO-102/PO-006-report.md",
+      "evidence": [
+        {
+          "path": "DEMO-102/PO-006-01-entry-home.png",
+          "channel": "web-desktop",
+          "description": "Desktop browser entry page",
+          "exists": true
+        }
+      ],
+      "steps": [
+        {
+          "stepNumber": 1,
+          "description": "Open the application in a desktop browser",
+          "channel": "web-desktop",
+          "evidencePath": "DEMO-102/PO-006-01-entry-home.png"
+        }
+      ],
+      "defectType": null,
+      "defectDescription": ""
+    },
+    {
+      "caseId": "PO-007",
+      "jiraKey": "TC-007",
+      "title": "Example responsive web journey",
+      "channel": "web-mobile",
+      "viewport": {
+        "width": 393,
+        "height": 852
+      },
+      "status": "unknown",
+      "durationMs": null,
+      "markdownReport": "DEMO-103/PO-007-report.md",
+      "evidence": [
+        {
+          "path": "DEMO-103/PO-007-01-entry.png",
+          "channel": "web-mobile",
+          "description": "Responsive web entry (optional evidence)",
+          "exists": false
+        }
+      ],
+      "steps": [
+        {
+          "stepNumber": 1,
+          "description": "Open the responsive application in a mobile viewport",
+          "channel": "web-mobile",
+          "evidencePath": "DEMO-103/PO-007-01-entry.png"
+        }
+      ],
+      "defectType": null,
+      "defectDescription": ""
+    },
+    {
+      "caseId": "PO-008",
+      "jiraKey": "TC-008",
+      "title": "Example native mobile application journey",
+      "channel": "mobile-app",
+      "viewport": {
+        "width": 393,
+        "height": 852
+      },
+      "status": "unknown",
+      "durationMs": null,
+      "markdownReport": "DEMO-103/PO-008-report.md",
+      "evidence": [
+        {
+          "path": "DEMO-103/PO-008-01-entry.png",
+          "channel": "mobile-app",
+          "description": "Native application entry (optional evidence)",
+          "exists": false
+        }
+      ],
+      "steps": [
+        {
+          "stepNumber": 1,
+          "description": "Launch the native application",
+          "channel": "mobile-app",
+          "evidencePath": "DEMO-103/PO-008-01-entry.png"
+        }
+      ],
+      "defectType": null,
+      "defectDescription": ""
+    },
+    {
+      "caseId": "PO-003",
+      "jiraKey": "TC-003",
+      "title": "Known defect example: checkout with empty cart",
+      "channel": "web-desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "status": "failed",
+      "durationMs": null,
+      "markdownReport": null,
+      "evidence": [],
+      "steps": [],
+      "defectType": "KNOWN_BUG",
+      "defectDescription": "Example known defect; excluded from release approval metrics."
+    }
+  ],
+  "defects": [
+    {
+      "jiraKey": "TC-003",
+      "type": "KNOWN_BUG",
+      "description": "Example known defect; excluded from release approval metrics.",
+      "caseId": "PO-003"
+    }
+  ],
+  "warnings": [
+    "Optional sample mobile evidence is intentionally absent."
+  ]
+}

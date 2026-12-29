@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QA report manifest",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "generatedAt",
+    "project",
+    "cases",
+    "defects",
+    "warnings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "project": {
+      "$ref": "#/$defs/project"
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/testCase"
+      }
+    },
+    "defects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/defect"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "channel": {
+      "type": "string",
+      "enum": [
+        "web-desktop",
+        "web-mobile",
+        "mobile-app"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed",
+        "skipped",
+        "timedOut",
+        "unknown"
+      ]
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "projectCode",
+        "projectName",
+        "packageCode",
+        "packageDescription",
+        "environment"
+      ],
+      "properties": {
+        "projectCode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "projectName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "packageCode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "packageDescription": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ciUrl": {
+          "type": "string"
+        },
+        "pagesUrl": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "path",
+        "channel",
+        "exists"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "description": {
+          "type": "string"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "dimensions": {
+          "type": "object",
+          "required": [
+            "width",
+            "height"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "stepNumber",
+        "description",
+        "channel"
+      ],
+      "properties": {
+        "stepNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "evidencePath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "testCase": {
+      "type": "object",
+      "required": [
+        "caseId",
+        "jiraKey",
+        "title",
+        "channel",
+        "status",
+        "evidence",
+        "steps"
+      ],
+      "properties": {
+        "caseId": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+        },
+        "jiraKey": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "channel": {
+          "$ref": "#/$defs/channel"
+        },
+        "viewport": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "width",
+            "height"
+          ],
+          "additionalProperties": false
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "durationMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "markdownReport": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "defectType": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "KNOWN_BUG",
+            "OTHER",
+            null
+          ]
+        },
+        "defectDescription": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "defect": {
+      "type": "object",
+      "required": [
+        "jiraKey",
+        "type",
+        "description",
+        "caseId"
+      ],
+      "properties": {
+        "jiraKey": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "KNOWN_BUG",
+            "OTHER"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "caseId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

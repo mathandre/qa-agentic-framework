@@ -1,0 +1,634 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  Footer,
+  HeadingLevel,
+  ImageRun,
+  Packer,
+  Paragraph,
+  Table,
+  TableCell,
+  TableLayoutType,
+  TableRow,
+  TextRun,
+  VerticalAlign,
+  WidthType,
+} = require('docx');
+const { loadReportConfig } = require('./report-config');
+const { validateManifest } = require('./validate-manifest');
+
+const ROOT = path.resolve(__dirname, '..');
+const CONTENT_WIDTH_TWIPS = 10440;
+const TABLE_BORDER = {
+  color: 'D8E0E7',
+  style: BorderStyle.SINGLE,
+  size: 1,
+};
+const TABLE_BORDERS = {
+  top: TABLE_BORDER,
+  bottom: TABLE_BORDER,
+  left: TABLE_BORDER,
+  right: TABLE_BORDER,
+  insideHorizontal: TABLE_BORDER,
+  insideVertical: TABLE_BORDER,
+};
+
+function optionPath(args, name, fallback) {
+  const index = args.indexOf(name);
+  if (index === -1) return path.resolve(ROOT, fallback);
+  if (!args[index + 1] || args[index + 1].startsWith('--')) {
+    throw new Error(`${name} requires a file path`);
+  }
+  return path.resolve(ROOT, args[index + 1]);
+}
+
+function label(config, key) {
+  const value = config.labels?.[key];
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`Report configuration is missing labels.${key}`);
+  }
+  return value;
+}
+
+function text(value, { run = {}, ...paragraphOptions } = {}) {
+  return new Paragraph({
+    spacing: { after: 120 },
+    ...paragraphOptions,
+    children: [new TextRun({ text: String(value ?? ''), ...run })],
+  });
+}
+
+function heading(value, level = HeadingLevel.HEADING_1, color) {
+  return new Paragraph({
+    heading: level,
+    keepNext: true,
+    spacing: { before: 240, after: 140 },
+    children: [new TextRun({ text: value, color, bold: true })],
+  });
+}
+
+function cell(content, width, options = {}) {
+  const children = Array.isArray(content)
+    ? content
+    : content instanceof Paragraph
+      ? [content]
+      : [text(content)];
+  return new TableCell({
+    width: { size: Math.round(width), type: WidthType.DXA },
+    margins: { top: 90, bottom: 90, left: 110, right: 110 },
+    verticalAlign: VerticalAlign.CENTER,
+    ...options,
+    children,
+  });
+}
+
+function table(rows, widths) {
+  return new Table({
+    rows,
+    width: { size: CONTENT_WIDTH_TWIPS, type: WidthType.DXA },
+    columnWidths: widths.map(Math.round),
+    layout: TableLayoutType.FIXED,
+    borders: TABLE_BORDERS,
+  });
+}
+
+function tableRow(contents, widths, options = {}) {
+  return new TableRow({
+    cantSplit: true,
+    ...options,
+    children: contents.map((content, index) => {
+      if (content instanceof TableCell) return content;
+      return cell(content, widths[index]);
+    }),
+  });
+}
+
+function headerCell(value, width, color) {
+  return cell(text(value, { run: { bold: true, color: 'FFFFFF' } }), width, {
+    shading: { fill: color },
+  });
+}
+
+function buildTable(headers, rows, widths, color) {
+  return table(
+    [
+      tableRow(headers.map((item, index) => headerCell(item, widths[index], color)), widths),
+      ...rows.map((row) => tableRow(row, widths)),
+    ],
+    widths,
+  );
+}
+
+function formatViewport(viewport, config) {
+  if (!viewport) return label(config, 'notAvailable');
+  return `${viewport.width} × ${viewport.height}`;
+}
+
+function statusLabel(status, config) {
+  if (status === 'passed') return label(config, 'passed');
+  if (status === 'failed' || status === 'timedOut') return label(config, 'failed');
+  if (status === 'skipped') return label(config, 'skipped');
+  return label(config, 'notAvailable');
+}
+
+function countStatuses(cases) {
+  return {
+    passed: cases.filter((testCase) => testCase.status === 'passed').length,
+    failed: cases.filter((testCase) =>
+      ['failed', 'timedOut'].includes(testCase.status),
+    ).length,
+    skipped: cases.filter((testCase) => testCase.status === 'skipped').length,
+  };
+}
+
+function safeEvidencePath(relativePath) {
+  const absolutePath = path.resolve(ROOT, 'evidence', relativePath);
+  const evidenceRoot = path.resolve(ROOT, 'evidence') + path.sep;
+  if (!absolutePath.startsWith(evidenceRoot)) {
+    throw new Error(`Evidence path escapes the evidence directory: ${relativePath}`);
+  }
+  return absolutePath;
+}
+
+async function pngDimensions(bytes) {
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (
+    bytes.length < 24 ||
+    !bytes.subarray(0, 8).equals(signature) ||
+    bytes.toString('ascii', 12, 16) !== 'IHDR'
+  ) {
+    return null;
+  }
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+function imageTransformation(dimensions, maxWidthTwips, maxHeightTwips) {
+  const maxWidth = maxWidthTwips / 15;
+  const maxHeight = maxHeightTwips / 15;
+  const ratio = Math.min(1, maxWidth / dimensions.width, maxHeight / dimensions.height);
+  return {
+    width: Math.max(1, Math.round(dimensions.width * ratio)),
+    height: Math.max(1, Math.round(dimensions.height * ratio)),
+  };
+}
+
+async function loadEvidence(item, warnings, config) {
+  if (!item.exists) {
+    warnings.push(`${label(config, 'missingEvidence')}: ${item.path}`);
+    return null;
+  }
+
+  const absolutePath = safeEvidencePath(item.path);
+  try {
+    const data = await fs.readFile(absolutePath);
+    if (data.length === 0) throw new Error('file is empty');
+    let dimensions = null;
+    if (path.extname(item.path).toLowerCase() === '.png') {
+      dimensions = await pngDimensions(data);
+      if (!dimensions) {
+        warnings.push(`PNG header could not be read: ${item.path}`);
+        dimensions = item.dimensions || null;
+      }
+    } else {
+      dimensions = item.dimensions || null;
+    }
+    return { data, dimensions, path: item.path, channel: item.channel, description: item.description };
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      warnings.push(`${label(config, 'missingEvidence')}: ${item.path}`);
+      return null;
+    }
+    throw new Error(`Unable to load evidence ${item.path}: ${error.message}`);
+  }
+}
+
+function evidenceCaption(item, index, config) {
+  const dimensions = item.dimensions
+    ? `${item.dimensions.width} × ${item.dimensions.height}`
+    : label(config, 'notAvailable');
+  return new Paragraph({
+    keepNext: true,
+    spacing: { before: 80, after: 100 },
+    children: [
+      new TextRun({
+        text: `${index + 1}. ${item.description || path.basename(item.path)} · ${item.channel} · ${dimensions}`,
+        size: 18,
+        color: '475569',
+      }),
+    ],
+  });
+}
+
+function imageCell(item, index, width, maxHeightTwips, config) {
+  const paragraphs = [];
+  if (item) {
+    const transformation = imageTransformation(
+      item.dimensions || { width: 1200, height: 800 },
+      width - 260,
+      maxHeightTwips,
+    );
+    paragraphs.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        keepNext: true,
+        children: [
+          new ImageRun({
+            data: item.data,
+            transformation,
+            altText: {
+              title: path.basename(item.path),
+              description: item.description || path.basename(item.path),
+              name: path.basename(item.path),
+            },
+          }),
+        ],
+      }),
+      evidenceCaption(item, index, config),
+    );
+  } else {
+    paragraphs.push(text(label(config, 'noEvidence')));
+  }
+  return cell(paragraphs, width, { verticalAlign: VerticalAlign.TOP });
+}
+
+function evidenceTables(loadedEvidence, warnings, config) {
+  const blocks = [];
+  let index = 0;
+  while (index < loadedEvidence.length) {
+    const current = loadedEvidence[index];
+    if (!current) {
+      index += 1;
+      continue;
+    }
+
+    const isPortrait =
+      current.dimensions && current.dimensions.height > current.dimensions.width;
+    if (!isPortrait) {
+      const widths = [CONTENT_WIDTH_TWIPS];
+      blocks.push(
+        table(
+          [
+            new TableRow({
+              cantSplit: true,
+              children: [imageCell(current, index, widths[0], 7800, config)],
+            }),
+          ],
+          widths,
+        ),
+      );
+      index += 1;
+      continue;
+    }
+
+    const first = { item: current, index };
+    const next = loadedEvidence[index + 1];
+    const nextIsPortrait =
+      next?.dimensions && next.dimensions.height > next.dimensions.width;
+    const second = nextIsPortrait ? { item: next, index: index + 1 } : null;
+    const widths = [CONTENT_WIDTH_TWIPS / 2, CONTENT_WIDTH_TWIPS / 2];
+    blocks.push(
+      table(
+        [
+          new TableRow({
+            cantSplit: true,
+            children: [
+              imageCell(first.item, first.index, widths[0], 5700, config),
+              imageCell(second?.item || null, second?.index ?? index + 1, widths[1], 5700, config),
+            ],
+          }),
+        ],
+        widths,
+      ),
+    );
+    index += second ? 2 : 1;
+  }
+
+  if (loadedEvidence.some((item) => item === null)) {
+    warnings.push('One or more optional evidence files were not embedded.');
+  }
+  return blocks;
+}
+
+function deduplicate(values) {
+  return [...new Set(values.filter(Boolean))];
+}
+
+async function makeReport(config, manifest, outputPath) {
+  const warnings = [...manifest.warnings];
+  const color = (config.themeColor || '').replace(/^#/, '');
+  if (!/^[\da-fA-F]{6}$/.test(color)) {
+    throw new Error('themeColor must be a six-character hexadecimal RGB value');
+  }
+
+  const approvalRules = config.environmentRules || {};
+  const excludedDefectTypes = new Set(approvalRules.excludeDefectTypesFromPassRate || []);
+  const approvalCases = manifest.cases.filter(
+    (testCase) => !excludedDefectTypes.has(testCase.defectType),
+  );
+  const counts = countStatuses(approvalCases);
+  const passRate =
+    approvalCases.length > 0
+      ? Math.round((counts.passed / approvalCases.length) * 10000) / 100
+      : null;
+  const allowedEnvironments = approvalRules.approvalEnvironments || [];
+  const minimumPassRate = Number.isFinite(approvalRules.minimumPassRate)
+    ? approvalRules.minimumPassRate
+    : 100;
+  let verdict = label(config, 'pending');
+  if (approvalCases.length > 0) {
+    verdict =
+      allowedEnvironments.includes(manifest.project.environment) &&
+      counts.failed === 0 &&
+      passRate >= minimumPassRate
+        ? label(config, 'approved')
+        : label(config, 'rejected');
+  }
+
+  const content = [];
+  content.push(heading(label(config, 'reportTitle'), HeadingLevel.TITLE, color));
+  if (config.logoPath) {
+    const logoPath = path.resolve(ROOT, config.logoPath);
+    try {
+      const logoData = await fs.readFile(logoPath);
+      content.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          children: [
+            new ImageRun({
+              data: logoData,
+              transformation: { width: 160, height: 70 },
+              altText: { title: config.companyName, description: config.companyName, name: config.companyName },
+            }),
+          ],
+        }),
+      );
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        warnings.push(`${label(config, 'missingEvidence')}: logo ${config.logoPath}`);
+      } else {
+        throw error;
+      }
+    }
+  }
+  content.push(
+    text(config.companyName, { alignment: AlignmentType.CENTER, run: { bold: true, size: 32, color } }),
+    text(config.projectName, { alignment: AlignmentType.CENTER, run: { size: 26 } }),
+    text(`${label(config, 'projectCode')}: ${manifest.project.projectCode}`, {
+      alignment: AlignmentType.CENTER,
+    }),
+    text(`${label(config, 'packageCode')}: ${manifest.project.packageCode} — ${manifest.project.packageDescription}`, {
+      alignment: AlignmentType.CENTER,
+    }),
+    text(`${label(config, 'environment')}: ${manifest.project.environment}`, {
+      alignment: AlignmentType.CENTER,
+    }),
+    text(`${label(config, 'generatedAt')}: ${manifest.generatedAt}`, {
+      alignment: AlignmentType.CENTER,
+    }),
+    heading(label(config, 'versionControl'), HeadingLevel.HEADING_2, color),
+    buildTable(
+      [label(config, 'version'), label(config, 'date')],
+      [[manifest.project.packageCode, manifest.generatedAt]],
+      [CONTENT_WIDTH_TWIPS / 2, CONTENT_WIDTH_TWIPS / 2],
+      color,
+    ),
+    heading(label(config, 'participants'), HeadingLevel.HEADING_2, color),
+  );
+
+  const approvers = Array.isArray(config.approvers) ? config.approvers : [];
+  content.push(
+    buildTable(
+      [label(config, 'approver'), label(config, 'role')],
+      approvers.length
+        ? approvers.map((approver) => [approver.name || '', approver.role || ''])
+        : [[label(config, 'noApprovers'), label(config, 'notAvailable')]],
+      [CONTENT_WIDTH_TWIPS / 2, CONTENT_WIDTH_TWIPS / 2],
+      color,
+    ),
+    text('', { pageBreakBefore: true, spacing: { before: 0, after: 0 } }),
+    heading(label(config, 'executiveSummary'), HeadingLevel.HEADING_1, color),
+    buildTable(
+      [label(config, 'description'), label(config, 'result')],
+      [
+        [label(config, 'testCount'), String(approvalCases.length)],
+        [label(config, 'passedCount'), String(counts.passed)],
+        [label(config, 'failedCount'), String(counts.failed)],
+        [label(config, 'skippedCount'), String(counts.skipped)],
+        [label(config, 'passRate'), passRate === null ? label(config, 'notAvailable') : `${passRate}%`],
+        [label(config, 'verdict'), verdict],
+      ],
+      [CONTENT_WIDTH_TWIPS * 0.62, CONTENT_WIDTH_TWIPS * 0.38],
+      color,
+    ),
+    text(
+      `${label(config, 'releaseWindow')}: ${config.releaseWindow?.start || label(config, 'notAvailable')} — ${config.releaseWindow?.end || label(config, 'notAvailable')}`,
+    ),
+    heading(label(config, 'traceability'), HeadingLevel.HEADING_1, color),
+  );
+
+  const traceabilityRows = manifest.cases.map((testCase) => [
+    `${testCase.caseId} — ${testCase.title}`,
+    testCase.jiraKey,
+    testCase.channel,
+    statusLabel(testCase.status, config),
+    testCase.evidence.length
+      ? testCase.evidence.map((item) => item.path).join('\n')
+      : label(config, 'noEvidence'),
+    testCase.markdownReport || label(config, 'notAvailable'),
+  ]);
+  content.push(
+    buildTable(
+      [
+        label(config, 'case'),
+        label(config, 'jiraTicket'),
+        label(config, 'channel'),
+        label(config, 'status'),
+        label(config, 'evidence'),
+        label(config, 'markdownReport'),
+      ],
+      traceabilityRows.length
+        ? traceabilityRows
+        : [[label(config, 'notAvailable'), '', '', '', '', '']],
+      [1600, 1450, 1400, 1300, 2900, 1790],
+      color,
+    ),
+    heading(label(config, 'testCases'), HeadingLevel.HEADING_1, color),
+  );
+
+  for (const testCase of manifest.cases) {
+    content.push(
+      heading(`${testCase.caseId} — ${testCase.title}`, HeadingLevel.HEADING_2, color),
+      text(
+        `${label(config, 'jiraTicket')}: ${testCase.jiraKey} · ${label(config, 'channel')}: ${testCase.channel} · ${label(config, 'status')}: ${statusLabel(testCase.status, config)}`,
+        { keepNext: true, run: { color: '475569', size: 18 } },
+      ),
+      buildTable(
+        [label(config, 'description'), label(config, 'result')],
+        [
+          [label(config, 'jiraTicket'), testCase.jiraKey],
+          [label(config, 'channel'), testCase.channel],
+          [label(config, 'viewport'), formatViewport(testCase.viewport, config)],
+          [label(config, 'status'), statusLabel(testCase.status, config)],
+          [
+            label(config, 'duration'),
+            testCase.durationMs === null ? label(config, 'notAvailable') : `${testCase.durationMs} ms`,
+          ],
+          [label(config, 'markdownReport'), testCase.markdownReport || label(config, 'notAvailable')],
+        ],
+        [CONTENT_WIDTH_TWIPS * 0.35, CONTENT_WIDTH_TWIPS * 0.65],
+        color,
+      ),
+      heading(label(config, 'step'), HeadingLevel.HEADING_3, color),
+    );
+
+    const stepRows = testCase.steps.map((step) => [
+      String(step.stepNumber),
+      step.description,
+      `${step.channel}${step.evidencePath ? `\n${step.evidencePath}` : ''}`,
+    ]);
+    content.push(
+      buildTable(
+        [label(config, 'step'), label(config, 'description'), label(config, 'evidence')],
+        stepRows.length
+          ? stepRows
+          : [['—', label(config, 'noEvidence'), label(config, 'notAvailable')]],
+        [900, 4100, 5440],
+        color,
+      ),
+    );
+
+    const loadedEvidence = [];
+    for (const item of testCase.evidence) {
+      loadedEvidence.push(await loadEvidence(item, warnings, config));
+    }
+    content.push(...evidenceTables(loadedEvidence, warnings, config));
+  }
+
+  content.push(heading(label(config, 'knownDefects'), HeadingLevel.HEADING_1, color));
+  const knownDefects = new Map();
+  for (const defect of manifest.defects.filter((item) => item.type === 'KNOWN_BUG')) {
+    knownDefects.set(defect.caseId, {
+      jiraKey: defect.jiraKey,
+      caseId: defect.caseId,
+      type: defect.type,
+      description: defect.description,
+    });
+  }
+  for (const testCase of manifest.cases.filter((item) => item.defectType)) {
+    knownDefects.set(testCase.caseId, {
+      jiraKey: testCase.jiraKey,
+      caseId: testCase.caseId,
+      type: testCase.defectType,
+      description: testCase.defectDescription,
+    });
+  }
+  const knownDefectLines = [...knownDefects.values()].map(
+    (defect) => `${defect.jiraKey} · ${defect.caseId} · ${defect.type} · ${defect.description}`,
+  );
+  content.push(
+    ...knownDefectLines.map((defect) => text(defect)),
+    ...(knownDefectLines.length ? [] : [text(label(config, 'notAvailable'))]),
+    heading(label(config, 'discrepancies'), HeadingLevel.HEADING_2, color),
+    ...(warnings.length
+      ? warnings.map((warning) => text(`• ${warning}`))
+      : [text(label(config, 'notAvailable'))]),
+    heading(label(config, 'agreements'), HeadingLevel.HEADING_2, color),
+  );
+  const agreements = Array.isArray(config.agreements) ? config.agreements : [];
+  content.push(
+    ...(agreements.length ? agreements.map((agreement) => text(`• ${agreement}`)) : [text(label(config, 'notAvailable'))]),
+    heading(label(config, 'technicalAppendix'), HeadingLevel.HEADING_1, color),
+    buildTable(
+      [label(config, 'description'), label(config, 'result')],
+      [
+        [label(config, 'environment'), manifest.project.environment],
+        [label(config, 'ciRun'), manifest.project.ciUrl || label(config, 'notAvailable')],
+        [label(config, 'pagesReport'), manifest.project.pagesUrl || label(config, 'notAvailable')],
+        [
+          label(config, 'releaseWindow'),
+          `${config.releaseWindow?.start || label(config, 'notAvailable')} — ${config.releaseWindow?.end || label(config, 'notAvailable')}`,
+        ],
+        [label(config, 'warnings'), warnings.length ? String(warnings.length) : '0'],
+      ],
+      [CONTENT_WIDTH_TWIPS * 0.35, CONTENT_WIDTH_TWIPS * 0.65],
+      color,
+    ),
+  );
+
+  for (const warning of warnings) {
+    console.warn(`Report warning: ${warning}`);
+  }
+
+  const document = new Document({
+    creator: config.companyName,
+    title: `${label(config, 'reportTitle')} — ${config.projectName}`,
+    subject: config.packageDescription,
+    styles: {
+      default: {
+        document: {
+          run: { font: config.fontFamily || 'Liberation Sans', size: 20 },
+          paragraph: { spacing: { after: 100 } },
+        },
+        heading1: { run: { font: config.fontFamily || 'Liberation Sans', size: 30, color } },
+        heading2: { run: { font: config.fontFamily || 'Liberation Sans', size: 24, color } },
+        heading3: { run: { font: config.fontFamily || 'Liberation Sans', size: 21, color } },
+      },
+    },
+    sections: [
+      {
+        properties: {
+          page: {
+            size: { width: 12240, height: 15840 },
+            margin: { top: 850, right: 900, bottom: 850, left: 900 },
+          },
+        },
+        footers: {
+          default: new Footer({
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: `${config.footerText || config.companyShortName} · ${manifest.project.projectCode}`,
+                    size: 16,
+                    color: '64748B',
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
+        children: content,
+      },
+    ],
+  });
+
+  await fs.mkdir(path.dirname(outputPath), { recursive: true });
+  const buffer = await Packer.toBuffer(document);
+  if (buffer.length === 0) throw new Error('Generated DOCX is empty');
+  await fs.writeFile(outputPath, buffer);
+  console.log(`DOCX written: ${path.relative(ROOT, outputPath)} (${buffer.length} bytes).`);
+  console.log(`Closing verdict: ${verdict}; pass rate: ${passRate === null ? label(config, 'notAvailable') : `${passRate}%`}.`);
+  console.log(`Report warnings: ${warnings.length}.`);
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const config = await loadReportConfig(args);
+  const manifestPath = optionPath(args, '--manifest', 'evidence/manifest.json');
+  const outputPath = optionPath(args, '--out', 'artifacts/reporte-cierre.docx');
+  const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+  const errors = validateManifest(manifest);
+  if (errors.length > 0) {
+    throw new Error(`Manifest validation failed:\n- ${errors.join('\n- ')}`);
+  }
+  await makeReport(config, manifest, outputPath);
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

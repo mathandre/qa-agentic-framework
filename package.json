@@ -7,7 +7,10 @@
     "test:smoke": "cross-env TEST_ENV=staging playwright test tests/smoke",
     "test:e2e": "cross-env TEST_ENV=staging playwright test tests/e2e",
     "test:api": "cross-env TEST_ENV=staging playwright test tests/api",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "report:manifest": "node scripts/build-manifest.js",
+    "report:docx": "node scripts/generate-test-report.js",
+    "report:pdf": "node scripts/convert-test-report.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
@@ -23,5 +26,8 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "dependencies": {
+    "docx": "^9.21.0"
+  }
 }
