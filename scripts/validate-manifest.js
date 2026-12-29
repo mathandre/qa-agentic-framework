@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const CHANNELS = new Set(['web-desktop', 'web-mobile', 'mobile-app']);
-const STATUSES = new Set(['passed', 'failed', 'skipped', 'timedOut', 'unknown']);
+const STATUSES = new Set(['passed', 'failed', 'skipped', 'timedOut', 'unknown', 'ENV_BLOCK']);
 const TICKET_PATTERN = /^[A-Z][A-Z0-9]+-[0-9]+$/;
 
 function isObject(value) {
@@ -62,6 +62,14 @@ function validateManifest(manifest) {
       addError(errors, typeof testCase.title === 'string' && !!testCase.title, `${location}.title is required`);
       addError(errors, CHANNELS.has(testCase.channel), `${location}.channel is invalid`);
       addError(errors, STATUSES.has(testCase.status), `${location}.status is invalid`);
+      if (testCase.status === 'ENV_BLOCK') {
+        addError(
+          errors,
+          typeof testCase.environmentBlockReason === 'string' &&
+            testCase.environmentBlockReason.length > 0,
+          `${location}.environmentBlockReason is required for ENV_BLOCK cases`,
+        );
+      }
       addError(
         errors,
         testCase.durationMs === null ||

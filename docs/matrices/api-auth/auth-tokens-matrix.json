@@ -1,0 +1,166 @@
+{
+  "schemaVersion": "1.0",
+  "product": "Retail POS API",
+  "module": "Authentication and token lifecycle",
+  "sourceUrl": "https://api.example.test/v1/auth",
+  "cases": [
+    {
+      "caseId": "POS-AUTH-001",
+      "title": "Emitir token con credenciales válidas",
+      "technique": "decision_table",
+      "severity": "blocker",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "La combinación de credenciales válidas debe habilitar acceso autenticado al POS.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "credentialClass": "valid non-production account"
+      },
+      "expectedResult": "La API responde con un access token firmado, tipo Bearer y expiración declarada.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Enviar credenciales válidas al endpoint de autenticación en un entorno de pruebas autorizado.",
+          "expectedResult": "La respuesta es exitosa e incluye access_token, token_type y expires_in."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Usar el access token en un recurso protegido.",
+          "expectedResult": "El recurso acepta el token y aplica la identidad autorizada."
+        }
+      ]
+    },
+    {
+      "caseId": "POS-AUTH-002",
+      "title": "Rechazar credenciales inválidas",
+      "technique": "equivalence_partitioning",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Representa la partición de credenciales con formato válido pero no reconocidas por el servicio.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "credentialClass": "unregistered non-production account"
+      },
+      "expectedResult": "La autenticación se rechaza sin emitir ni filtrar tokens.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Enviar credenciales de prueba no registradas al endpoint de autenticación.",
+          "expectedResult": "La API responde con un estado de autenticación denegada."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Inspeccionar la respuesta y los headers.",
+          "expectedResult": "No hay access token, refresh token ni información sensible."
+        }
+      ]
+    },
+    {
+      "caseId": "POS-AUTH-003",
+      "title": "Rechazar el token en el límite de expiración",
+      "technique": "boundary_value",
+      "severity": "blocker",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Comprueba el límite contractual de expiración para impedir el uso de tokens vencidos.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "clockControl": "test-environment only",
+        "tokenTime": "exp"
+      },
+      "expectedResult": "En el instante de expiración y después de este, el token no autoriza recursos protegidos.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Obtener un token de prueba y fijar el reloj del entorno de pruebas en su instante exp.",
+          "expectedResult": "El entorno permite controlar el reloj sin alterar producción."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Solicitar un recurso protegido con el token en exp y después de exp.",
+          "expectedResult": "Ambas solicitudes son rechazadas como token expirado."
+        }
+      ]
+    },
+    {
+      "caseId": "POS-AUTH-004",
+      "title": "Rotar el refresh token al renovar la sesión",
+      "technique": "state_transition",
+      "severity": "major",
+      "probability": "medium",
+      "priority": "P2",
+      "selectionStatus": "selected",
+      "rationale": "Verifica la transición de refresh token vigente a rotado y previene su reutilización.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "refreshToken": "issued by an authorized test environment"
+      },
+      "expectedResult": "La renovación entrega un nuevo token y el refresh token anterior deja de ser válido.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Solicitar una renovación con un refresh token vigente de prueba.",
+          "expectedResult": "La API emite el nuevo par de tokens según el contrato."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Reutilizar el refresh token anterior.",
+          "expectedResult": "La reutilización se rechaza y no crea otra sesión."
+        }
+      ]
+    },
+    {
+      "caseId": "POS-AUTH-005",
+      "title": "Rechazar un header Bearer ausente o malformado",
+      "technique": "error_guessing",
+      "severity": "major",
+      "probability": "medium",
+      "priority": "P2",
+      "selectionStatus": "selected",
+      "rationale": "Cubre errores comunes en el transporte de tokens y evita acceso implícito o respuestas ambiguas.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "authorizationHeaderVariants": ["missing", "Bearer", "Bearer malformed"]
+      },
+      "expectedResult": "Cada variante inválida se rechaza sin conceder acceso ni filtrar detalles internos.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Solicitar un recurso protegido sin Authorization y con valores Bearer incompletos.",
+          "expectedResult": "La API responde con autenticación requerida o token inválido."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Revisar el cuerpo de error.",
+          "expectedResult": "El error no revela claves, secretos, firmas ni trazas."
+        }
+      ]
+    },
+    {
+      "caseId": "POS-AUTH-006",
+      "title": "Evaluar tolerancia de reloj cerca de la expiración",
+      "technique": "boundary_value",
+      "severity": "minor",
+      "probability": "low",
+      "priority": "P3",
+      "selectionStatus": "deferred",
+      "rationale": "Explora el margen de reloj en ambos lados del vencimiento, pero el contrato no define una tolerancia temporal.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "clockSkew": "to be specified by the service contract"
+      },
+      "expectedResult": "El resultado cerca de exp coincide con una tolerancia de reloj definida y documentada.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Solicitar un recurso inmediatamente antes y después de exp dentro del margen acordado.",
+          "expectedResult": "La aceptación o rechazo coincide con la tolerancia contractual."
+        }
+      ]
+    }
+  ]
+}

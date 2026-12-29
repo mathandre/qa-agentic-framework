@@ -1,0 +1,251 @@
+{
+  "schemaVersion": "1.0",
+  "product": "Sauce Demo",
+  "module": "Cart and checkout",
+  "sourceUrl": "https://www.saucedemo.com/",
+  "cases": [
+    {
+      "caseId": "SD-CHECKOUT-001",
+      "title": "Agregar un producto al carrito",
+      "jiraKey": "SAUCE-101",
+      "technique": "state_transition",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Valida la transición desde inventario sin selección a carrito con un producto y su contador sincronizado.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "products": ["Sauce Labs Backpack"]
+      },
+      "expectedResult": "El producto aparece en el carrito y el contador visible indica una unidad.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Iniciar sesión como standard_user y agregar Sauce Labs Backpack.",
+          "expectedResult": "El botón cambia a Remove y el contador del carrito muestra 1."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Abrir el carrito.",
+          "expectedResult": "El carrito contiene Sauce Labs Backpack una vez."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-CHECKOUT-002",
+      "title": "Quitar el último producto del carrito",
+      "jiraKey": "SAUCE-102",
+      "technique": "state_transition",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Comprueba la transición de carrito con un producto a carrito vacío y la actualización del contador.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "products": ["Sauce Labs Backpack"]
+      },
+      "expectedResult": "El producto desaparece del carrito y el contador deja de mostrarse.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Agregar Sauce Labs Backpack y abrir el carrito.",
+          "expectedResult": "El producto aparece como una fila del carrito."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Quitar Sauce Labs Backpack.",
+          "expectedResult": "No quedan filas de producto y el contador del carrito no está visible."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-CHECKOUT-003",
+      "title": "Validar los datos obligatorios del checkout",
+      "jiraKey": "SAUCE-103",
+      "technique": "boundary_value",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Ejercita el valor vacío en los tres campos requeridos del formulario de checkout.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "firstName": "",
+        "lastName": "",
+        "postalCode": ""
+      },
+      "expectedResult": "Cada campo obligatorio faltante se identifica y el flujo no avanza al resumen.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Continuar desde el carrito con todos los campos de checkout vacíos.",
+          "expectedResult": "Se indica que First Name es obligatorio."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Completar First Name y continuar sin Last Name.",
+          "expectedResult": "Se indica que Last Name es obligatorio."
+        },
+        {
+          "stepNumber": 3,
+          "action": "Completar Last Name y continuar sin Postal Code.",
+          "expectedResult": "Se indica que Postal Code es obligatorio y no aparece el resumen."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-CHECKOUT-004",
+      "title": "Completar una compra con datos válidos",
+      "jiraKey": "SAUCE-104",
+      "technique": "decision_table",
+      "severity": "blocker",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Cubre la combinación de carrito no vacío y datos de envío completos que permite confirmar una compra.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "products": ["Sauce Labs Backpack"],
+        "firstName": "Ada",
+        "lastName": "Lovelace",
+        "postalCode": "10001"
+      },
+      "expectedResult": "Se muestra el resumen correcto, se confirma la orden y aparece el mensaje de finalización.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Agregar Sauce Labs Backpack e iniciar checkout.",
+          "expectedResult": "Se abre el formulario de datos de envío."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Ingresar Ada, Lovelace y 10001, y continuar.",
+          "expectedResult": "El resumen muestra el producto y el subtotal de $29.99."
+        },
+        {
+          "stepNumber": 3,
+          "action": "Finalizar la compra.",
+          "expectedResult": "Se muestra Thank you for your order!."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-CHECKOUT-005",
+      "title": "Verificar el resumen de varios productos",
+      "jiraKey": "SAUCE-105",
+      "technique": "equivalence_partitioning",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Representa las particiones de productos seleccionados y no seleccionados y verifica que solo los seleccionados aparezcan en el resumen.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "products": ["Sauce Labs Backpack", "Sauce Labs Bike Light"],
+        "firstName": "Grace",
+        "lastName": "Hopper",
+        "postalCode": "10001",
+        "expectedItemTotal": "$39.98"
+      },
+      "expectedResult": "El resumen contiene los dos productos seleccionados, excluye un producto no seleccionado y muestra un subtotal de $39.98.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Agregar Sauce Labs Backpack y Sauce Labs Bike Light.",
+          "expectedResult": "El contador del carrito muestra 2."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Continuar el checkout con datos de envío válidos.",
+          "expectedResult": "El resumen contiene ambos productos seleccionados y subtotal de $39.98."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-CHECKOUT-006",
+      "title": "Aceptar valores mínimos no vacíos en el checkout",
+      "jiraKey": "SAUCE-106",
+      "technique": "boundary_value",
+      "severity": "minor",
+      "probability": "medium",
+      "priority": "P2",
+      "selectionStatus": "selected",
+      "rationale": "Contrasta el límite inferior válido conocido: un carácter no vacío en cada campo, sin asumir máximos no documentados.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "firstName": "A",
+        "lastName": "B",
+        "postalCode": "1"
+      },
+      "expectedResult": "Los valores mínimos no vacíos permiten continuar al resumen.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Agregar un producto y abrir el formulario de checkout.",
+          "expectedResult": "Se muestran los tres campos obligatorios."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Ingresar A, B y 1, y continuar.",
+          "expectedResult": "El flujo llega al resumen sin error de campo obligatorio."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-CHECKOUT-007",
+      "title": "Cancelar desde el resumen y conservar el carrito",
+      "jiraKey": "SAUCE-107",
+      "technique": "error_guessing",
+      "severity": "minor",
+      "probability": "medium",
+      "priority": "P2",
+      "selectionStatus": "selected",
+      "rationale": "Busca pérdida accidental de estado al cancelar el flujo de checkout antes de confirmar la orden.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "products": ["Sauce Labs Backpack"],
+        "firstName": "Ada",
+        "lastName": "Lovelace",
+        "postalCode": "10001"
+      },
+      "expectedResult": "Cancelar regresa al inventario y mantiene el producto en el carrito.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Avanzar con un producto y datos válidos hasta el resumen.",
+          "expectedResult": "Se muestra el resumen antes de confirmar."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Cancelar el checkout.",
+          "expectedResult": "Se regresa al inventario y el carrito conserva una unidad."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-CHECKOUT-008",
+      "title": "Comprobar el checkout desde un carrito vacío",
+      "jiraKey": "SAUCE-108",
+      "technique": "error_guessing",
+      "severity": "minor",
+      "probability": "low",
+      "priority": "P3",
+      "selectionStatus": "deferred",
+      "rationale": "Escenario exploratorio de navegación directa a checkout sin artículos; se difiere porque no representa el flujo normal de usuario.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "cartItems": 0
+      },
+      "expectedResult": "La aplicación no confirma una compra sin productos y mantiene un estado entendible.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Intentar abrir o continuar checkout sin productos en el carrito.",
+          "expectedResult": "No se genera una orden y el estado del carrito permanece consistente."
+        }
+      ]
+    }
+  ]
+}

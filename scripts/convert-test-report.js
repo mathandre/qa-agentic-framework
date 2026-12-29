@@ -18,7 +18,11 @@ function optionPath(args, name, fallback) {
 
 function optionValue(args, name) {
   const index = args.indexOf(name);
-  return index === -1 ? null : args[index + 1];
+  if (index === -1) return null;
+  if (!args[index + 1] || args[index + 1].startsWith('--')) {
+    throw new Error(`${name} requires a value`);
+  }
+  return args[index + 1];
 }
 
 async function findSoffice() {
@@ -128,6 +132,7 @@ async function main() {
   const manifestPath = optionPath(args, '--manifest', 'evidence/manifest.json');
   const configArg = optionValue(args, '--config');
   const manifestArg = optionValue(args, '--manifest');
+  const scopeArg = optionValue(args, '--scope');
 
   try {
     await fs.access(manifestPath);
@@ -136,6 +141,7 @@ async function main() {
     run(process.execPath, [
       path.join(ROOT, 'scripts', 'build-manifest.js'),
       ...(configArg ? ['--config', configArg] : []),
+      ...(scopeArg ? ['--scope', scopeArg] : []),
     ]);
   }
 
@@ -143,6 +149,7 @@ async function main() {
     path.join(ROOT, 'scripts', 'generate-test-report.js'),
     ...(configArg ? ['--config', configArg] : []),
     ...(manifestArg ? ['--manifest', manifestArg] : []),
+    ...(scopeArg ? ['--scope', scopeArg] : []),
     '--out',
     path.relative(ROOT, docxPath),
   ];

@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "1.0",
+  "product": "nopCommerce",
+  "module": "Log in",
+  "sourceUrl": "https://demo.nopcommerce.com/",
+  "cases": [
+    {
+      "caseId": "NOP-LOGIN-001",
+      "title": "Visualizar el formulario de Log in",
+      "technique": "state_transition",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Valida la transición desde la página principal a un formulario de autenticación utilizable.",
+      "lifecycleStatus": "planned",
+      "jiraKey": "NOP-101",
+      "testData": {
+        "homeUrl": "https://demo.nopcommerce.com/",
+        "loginPath": "/login"
+      },
+      "expectedResult": "El formulario muestra Email, Password, Remember me, Forgot password? y el botón Log in.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Abrir la página principal de nopCommerce.",
+          "expectedResult": "La página se muestra sin un bloqueo de seguridad del entorno."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Seguir el enlace Log in del encabezado.",
+          "expectedResult": "La página de Log in muestra todos los controles de autenticación esperados."
+        }
+      ]
+    },
+    {
+      "caseId": "NOP-LOGIN-002",
+      "title": "Rechazar credenciales inválidas",
+      "technique": "equivalence_partitioning",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Representa la partición de credenciales con formato válido pero no asociadas a una cuenta registrada.",
+      "lifecycleStatus": "planned",
+      "jiraKey": "NOP-102",
+      "testData": {
+        "email": "qa.invalid@example.com",
+        "password": "WrongPass123!"
+      },
+      "expectedResult": "El sistema comunica que el inicio de sesión no tuvo éxito y el usuario permanece fuera de sesión.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Abrir directamente la página de Log in.",
+          "expectedResult": "El formulario de autenticación está disponible."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Ingresar qa.invalid@example.com y WrongPass123!, y enviar el formulario.",
+          "expectedResult": "Se muestra Login was unsuccessful. sin crear una sesión."
+        }
+      ]
+    }
+  ]
+}

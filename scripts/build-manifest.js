@@ -2,6 +2,24 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { loadReportConfig } = require('./report-config');
 const { validateManifest } = require('./validate-manifest');
+const { matchesScopePrefix, readScopePrefix } = require('./report-scope');
+
+const ENVIRONMENT_BLOCK_PATTERN =
+  /\b(?:cloudflare|cloud\s*flare|waf|web application firewall|security verification|security challenge|verify you are human|checking your browser)\b/i;
+
+function environmentBlockReason(diagnostic) {
+  return ENVIRONMENT_BLOCK_PATTERN.test(diagnostic)
+    ? 'WAF/Cloudflare security verification'
+    : null;
+}
+
+function resultDiagnostic(result) {
+  const errors = Array.isArray(result?.errors) ? result.errors : [];
+  return [
+    result?.error?.message,
+    ...errors.map((error) => error?.message),
+  ].filter(Boolean).join('\n');
+}
 
 function readOption(args, option, fallback) {
   const index = args.indexOf(option);
@@ -24,12 +42,20 @@ function caseIdFromText(value) {
   return value.match(/\b[A-Z][A-Z0-9]+-\d+\b/)?.[0] || null;
 }
 
-function normalizeStatus(status) {
-  if (status === 'passed') return 'passed';
-  if (status === 'skipped' || status === 'interrupted') return 'skipped';
-  if (status === 'timedOut') return 'timedOut';
-  if (status === 'failed' || status === 'unexpected') return 'failed';
-  return 'unknown';
+function normalizeStatus(status, diagnostic = '') {
+  let normalizedStatus = 'unknown';
+  if (status === 'passed') normalizedStatus = 'passed';
+  else if (status === 'skipped' || status === 'interrupted') normalizedStatus = 'skipped';
+  else if (status === 'timedOut') normalizedStatus = 'timedOut';
+  else if (status === 'failed' || status === 'unexpected') normalizedStatus = 'failed';
+
+  if (
+    ['failed', 'timedOut', 'unknown'].includes(normalizedStatus) &&
+    ENVIRONMENT_BLOCK_PATTERN.test(diagnostic)
+  ) {
+    return 'ENV_BLOCK';
+  }
+  return normalizedStatus;
 }
 
 function collectPlaywrightCases(report) {
@@ -41,10 +67,13 @@ function collectPlaywrightCases(report) {
         if (caseId) {
           const testResults = (spec.tests || []).flatMap((test) => test.results || []);
           const lastResult = testResults[testResults.length - 1];
+          const diagnostic = resultDiagnostic(lastResult);
           records.set(caseId, {
             title: spec.title || caseId,
-            status: normalizeStatus(lastResult?.status),
+            status: normalizeStatus(lastResult?.status, diagnostic),
             durationMs: Number.isInteger(lastResult?.duration) ? lastResult.duration : null,
+            diagnostic,
+            hasResult: Boolean(lastResult),
           });
         }
       }
@@ -86,6 +115,7 @@ async function main() {
   const args = process.argv.slice(2);
   const root = path.resolve(__dirname, '..');
   const config = await loadReportConfig(args);
+  const scopePrefix = readScopePrefix(args);
   const outputPath = path.resolve(root, readOption(args, '--out', 'evidence/manifest.json'));
   const playwrightReportPath = path.resolve(
     root,
@@ -134,13 +164,26 @@ async function main() {
   }
 
   const knownDefectCaseIds = [...templateCases.values()]
-    .filter((testCase) => testCase.defectType)
+    .filter((testCase) => testCase.defectType && matchesScopePrefix(testCase, scopePrefix))
     .map((testCase) => testCase.caseId);
-  const caseIds = new Set([
+  const candidateCaseIds = new Set([
     ...playwrightCases.keys(),
     ...discoveredFiles.keys(),
     ...knownDefectCaseIds,
   ]);
+  const caseIds = new Set([...candidateCaseIds].filter((caseId) => {
+    if (!scopePrefix) return true;
+    const template = templateCases.get(caseId) || {};
+    const files = discoveredFiles.get(caseId) || [];
+    return matchesScopePrefix({
+      caseId,
+      jiraKey: files[0]?.ticketKey || template.jiraKey,
+      evidence: files.map((file) => ({ path: file.fileName })),
+    }, scopePrefix);
+  }));
+  if (scopePrefix && caseIds.size === 0) {
+    throw new Error(`No manifest cases match scope prefix "${scopePrefix}".`);
+  }
   const cases = [];
   const defects = [];
 
@@ -197,6 +240,15 @@ async function main() {
     const markdownReport = reportFile
       ? relativeEvidencePath(reportFile.ticketKey, reportFile.fileName)
       : template.markdownReport || null;
+    const reportText = reportFile
+      ? await fs.readFile(reportFile.fullPath, 'utf8')
+      : '';
+    const canClassifyEnvironmentBlock =
+      !execution.hasResult ||
+      ['failed', 'timedOut', 'unknown', 'ENV_BLOCK'].includes(execution.status);
+    const blockReason = canClassifyEnvironmentBlock
+      ? environmentBlockReason(`${execution.diagnostic}\n${reportText}`)
+      : null;
     if (markdownReport && !reportFile) {
       warnings.push(`Markdown report is missing: ${markdownReport}`);
     }
@@ -217,7 +269,7 @@ async function main() {
       title: execution.title || template.title || caseId,
       channel,
       viewport,
-      status: execution.status || template.status || 'unknown',
+      status: blockReason ? 'ENV_BLOCK' : execution.status || template.status || 'unknown',
       durationMs: execution.durationMs ?? template.durationMs ?? null,
       markdownReport,
       evidence,
@@ -234,6 +286,7 @@ async function main() {
       ),
       defectType: template.defectType || null,
       defectDescription: template.defectDescription || '',
+      ...(blockReason ? { environmentBlockReason: blockReason } : {}),
     };
     cases.push(testCase);
 

@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/qa-agentic-framework/schema.matrix.json",
+  "title": "ISTQB Test Design and Criticality Matrix",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "product",
+    "module",
+    "sourceUrl",
+    "cases"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "product": {
+      "type": "string",
+      "minLength": 1
+    },
+    "module": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sourceUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    }
+  },
+  "$defs": {
+    "case": {
+      "type": "object",
+      "required": [
+        "caseId",
+        "title",
+        "technique",
+        "severity",
+        "probability",
+        "priority",
+        "selectionStatus",
+        "rationale",
+        "lifecycleStatus",
+        "expectedResult",
+        "steps"
+      ],
+      "properties": {
+        "caseId": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+(?:-[A-Z0-9]+)*-[0-9]{3}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "technique": {
+          "enum": [
+            "equivalence_partitioning",
+            "boundary_value",
+            "decision_table",
+            "state_transition",
+            "error_guessing"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "major",
+            "minor"
+          ]
+        },
+        "probability": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "priority": {
+          "enum": [
+            "P1",
+            "P2",
+            "P3"
+          ]
+        },
+        "selectionStatus": {
+          "enum": [
+            "selected",
+            "deferred",
+            "out_of_scope"
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exclusionRationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lifecycleStatus": {
+          "enum": [
+            "planned",
+            "drafted",
+            "automated",
+            "blocked_env"
+          ]
+        },
+        "knownBugRef": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jiraKey": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]+-[0-9]+$"
+        },
+        "testData": {
+          "type": "object"
+        },
+        "expectedResult": {
+          "type": "string",
+          "minLength": 1
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "stepNumber",
+              "action",
+              "expectedResult"
+            ],
+            "properties": {
+              "stepNumber": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "action": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expectedResult": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "priority": {
+                "const": "P1"
+              },
+              "selectionStatus": {
+                "enum": [
+                  "deferred",
+                  "out_of_scope"
+                ]
+              }
+            },
+            "required": [
+              "priority",
+              "selectionStatus"
+            ]
+          },
+          "then": {
+            "required": [
+              "exclusionRationale"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

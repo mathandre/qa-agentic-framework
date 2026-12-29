@@ -1,0 +1,232 @@
+{
+  "schemaVersion": "1.0",
+  "product": "Sauce Demo",
+  "module": "Log in",
+  "sourceUrl": "https://www.saucedemo.com/",
+  "cases": [
+    {
+      "caseId": "SD-LOGIN-001",
+      "title": "Iniciar sesión con el usuario estándar",
+      "technique": "state_transition",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Valida la transición crítica de usuario anónimo a sesión autenticada con las credenciales estándar publicadas para la demo.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "username": "standard_user",
+        "password": "secret_sauce"
+      },
+      "expectedResult": "La aplicación navega a /inventory.html y muestra el catálogo con el usuario autenticado.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Abrir la página de Log in e ingresar standard_user y secret_sauce.",
+          "expectedResult": "Los campos aceptan las credenciales y el formulario queda listo para enviarse."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Enviar el formulario de Log in.",
+          "expectedResult": "Se muestra el inventario y la sesión queda autenticada."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-LOGIN-002",
+      "title": "Rechazar credenciales no registradas",
+      "technique": "equivalence_partitioning",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Representa la partición de credenciales sintácticamente completas pero no registradas.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "username": "invalid_user",
+        "password": "secret_sauce"
+      },
+      "expectedResult": "Permanece en Log in y muestra que usuario y contraseña no coinciden con un usuario del servicio.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Ingresar un usuario no registrado y una contraseña no válida.",
+          "expectedResult": "Ambos campos aceptan los valores sin navegación."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Enviar el formulario.",
+          "expectedResult": "Se muestra el error de credenciales y no se crea una sesión."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-LOGIN-003",
+      "title": "Rechazar el usuario bloqueado",
+      "technique": "decision_table",
+      "severity": "blocker",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Cubre la combinación de credenciales correctas con una cuenta cuyo estado es bloqueado.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "username": "locked_out_user",
+        "password": "secret_sauce"
+      },
+      "expectedResult": "Permanece en Log in y comunica que el usuario está bloqueado, sin abrir el inventario.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Ingresar las credenciales publicadas para locked_out_user.",
+          "expectedResult": "Los campos aceptan los valores."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Enviar el formulario.",
+          "expectedResult": "Se muestra el mensaje de usuario bloqueado y la sesión no se autentica."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-LOGIN-004",
+      "title": "Validar el límite inferior del nombre de usuario",
+      "technique": "boundary_value",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Comprueba el valor vacío en el límite inferior de un campo obligatorio.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "username": "",
+        "password": "secret_sauce"
+      },
+      "expectedResult": "Permanece en Log in e indica que el nombre de usuario es obligatorio.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Dejar vacío el nombre de usuario e ingresar una contraseña.",
+          "expectedResult": "El formulario permite intentar el envío o muestra la validación del campo obligatorio."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Enviar el formulario.",
+          "expectedResult": "Se indica que el nombre de usuario es obligatorio."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-LOGIN-005",
+      "title": "Validar el límite inferior de la contraseña",
+      "technique": "boundary_value",
+      "severity": "major",
+      "probability": "high",
+      "priority": "P1",
+      "selectionStatus": "selected",
+      "rationale": "Comprueba el valor vacío en el límite inferior del campo de contraseña obligatorio.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "username": "standard_user",
+        "password": ""
+      },
+      "expectedResult": "Permanece en Log in e indica que la contraseña es obligatoria.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Ingresar standard_user y dejar vacía la contraseña.",
+          "expectedResult": "El formulario permite intentar el envío o muestra la validación del campo obligatorio."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Enviar el formulario.",
+          "expectedResult": "Se indica que la contraseña es obligatoria."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-LOGIN-006",
+      "title": "Validar el límite superior operativo de longitud",
+      "technique": "boundary_value",
+      "severity": "minor",
+      "probability": "medium",
+      "priority": "P2",
+      "selectionStatus": "selected",
+      "rationale": "Usa una entrada larga como límite operativo exploratorio; la aplicación no publica una longitud máxima contractual.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "usernameLength": 256,
+        "password": "secret_sauce"
+      },
+      "expectedResult": "La aplicación maneja la entrada sin error técnico y no autentica al usuario no registrado.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Ingresar un nombre de usuario de 256 caracteres y una contraseña válida de demo.",
+          "expectedResult": "El campo maneja la entrada sin romper la página."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Enviar el formulario.",
+          "expectedResult": "La autenticación es rechazada de forma controlada."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-LOGIN-007",
+      "title": "Rechazar una contraseña con formato inválido",
+      "technique": "equivalence_partitioning",
+      "severity": "major",
+      "probability": "medium",
+      "priority": "P2",
+      "selectionStatus": "selected",
+      "rationale": "Representa la partición de contraseña no válida con un nombre de usuario existente.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "username": "standard_user",
+        "password": "incorrect_password"
+      },
+      "expectedResult": "Se rechazan las credenciales y el usuario permanece anónimo.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Ingresar standard_user con una contraseña incorrecta.",
+          "expectedResult": "Los valores se aceptan como entrada."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Enviar el formulario.",
+          "expectedResult": "Se muestra el error de credenciales y no se abre el inventario."
+        }
+      ]
+    },
+    {
+      "caseId": "SD-LOGIN-008",
+      "title": "Comprobar el tratamiento de espacios al final del usuario",
+      "technique": "error_guessing",
+      "severity": "minor",
+      "probability": "low",
+      "priority": "P3",
+      "selectionStatus": "deferred",
+      "rationale": "Caso exploratorio de normalización de entrada; se difiere hasta acordar si los espacios deben recortarse o rechazarse.",
+      "lifecycleStatus": "planned",
+      "testData": {
+        "username": "standard_user ",
+        "password": "secret_sauce"
+      },
+      "expectedResult": "El comportamiento se contrasta con la regla acordada de normalización; no se presume si la aplicación recorta espacios.",
+      "steps": [
+        {
+          "stepNumber": 1,
+          "action": "Ingresar standard_user con un espacio final y secret_sauce.",
+          "expectedResult": "Se conserva la entrada hasta enviar el formulario."
+        },
+        {
+          "stepNumber": 2,
+          "action": "Enviar el formulario.",
+          "expectedResult": "El resultado se compara con la regla de normalización acordada."
+        }
+      ]
+    }
+  ]
+}

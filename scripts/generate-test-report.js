@@ -19,6 +19,7 @@ const {
 } = require('docx');
 const { loadReportConfig } = require('./report-config');
 const { validateManifest } = require('./validate-manifest');
+const { filterManifestByScope, readScopePrefix } = require('./report-scope');
 
 const ROOT = path.resolve(__dirname, '..');
 const CONTENT_WIDTH_TWIPS = 10440;
@@ -52,8 +53,11 @@ function optionPath(args, name, fallback) {
   return path.resolve(ROOT, args[index + 1]);
 }
 
-function label(config, key) {
+function label(config, key, fallback) {
   const value = config.labels?.[key];
+  if ((typeof value !== 'string' || value.length === 0) && fallback !== undefined) {
+    return fallback;
+  }
   if (typeof value !== 'string' || value.length === 0) {
     throw new Error(`Report configuration is missing labels.${key}`);
   }
@@ -154,6 +158,7 @@ function statusLabel(status, config) {
   if (status === 'passed') return label(config, 'passed');
   if (status === 'failed' || status === 'timedOut') return label(config, 'failed');
   if (status === 'skipped') return label(config, 'skipped');
+  if (status === 'ENV_BLOCK') return label(config, 'environmentBlock', 'Bloqueo de entorno');
   return label(config, 'notAvailable');
 }
 
@@ -385,12 +390,16 @@ async function makeReport(config, manifest, outputPath) {
   const approvalRules = config.environmentRules || {};
   const excludedDefectTypes = new Set(approvalRules.excludeDefectTypesFromPassRate || []);
   const approvalCases = manifest.cases.filter(
-    (testCase) => !excludedDefectTypes.has(testCase.defectType),
+    (testCase) =>
+      !excludedDefectTypes.has(testCase.defectType) && testCase.status !== 'ENV_BLOCK',
   );
   const excludedCases = manifest.cases.filter(
     (testCase) => excludedDefectTypes.has(testCase.defectType),
   );
   const counts = countStatuses(approvalCases);
+  const environmentBlockedCases = manifest.cases.filter(
+    (testCase) => testCase.status === 'ENV_BLOCK',
+  );
   const passRate =
     approvalCases.length > 0
       ? Math.round((counts.passed / approvalCases.length) * 10000) / 100
@@ -477,6 +486,7 @@ async function makeReport(config, manifest, outputPath) {
       [
         [label(config, 'testCount'), String(approvalCases.length)],
         [label(config, 'excludedFromPassRate'), String(excludedCases.length)],
+        [label(config, 'environmentBlockCount', 'Bloqueos de entorno (fuera del Pass Rate)'), String(environmentBlockedCases.length)],
         [label(config, 'passedCount'), String(counts.passed)],
         [label(config, 'failedCount'), String(counts.failed)],
         [label(config, 'skippedCount'), String(counts.skipped)],
@@ -679,7 +689,7 @@ async function main() {
   if (errors.length > 0) {
     throw new Error(`Manifest validation failed:\n- ${errors.join('\n- ')}`);
   }
-  await makeReport(config, manifest, outputPath);
+  await makeReport(config, filterManifestByScope(manifest, readScopePrefix(args)), outputPath);
 }
 
 main().catch((error) => {
