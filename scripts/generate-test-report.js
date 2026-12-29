@@ -22,6 +22,8 @@ const { validateManifest } = require('./validate-manifest');
 
 const ROOT = path.resolve(__dirname, '..');
 const CONTENT_WIDTH_TWIPS = 10440;
+const TWIPS_PER_PIXEL = 15;
+const EVIDENCE_MAX_HEIGHT_PIXELS = 360;
 const TABLE_BORDER = {
   color: 'D8E0E7',
   style: BorderStyle.SINGLE,
@@ -96,27 +98,35 @@ function table(rows, widths) {
 }
 
 function tableRow(contents, widths, options = {}) {
+  const { cellOptions, ...rowOptions } = options;
   return new TableRow({
     cantSplit: true,
-    ...options,
+    ...rowOptions,
     children: contents.map((content, index) => {
       if (content instanceof TableCell) return content;
-      return cell(content, widths[index]);
+      return cell(content, widths[index], cellOptions);
     }),
   });
 }
 
-function headerCell(value, width, color) {
+function headerCell(value, width, color, options = {}) {
   return cell(text(value, { run: { bold: true, color: 'FFFFFF' } }), width, {
     shading: { fill: color },
+    ...options,
   });
 }
 
-function buildTable(headers, rows, widths, color) {
+function buildTable(headers, rows, widths, color, { compact = false } = {}) {
+  const cellOptions = compact
+    ? { margins: { top: 55, bottom: 55, left: 55, right: 55 } }
+    : undefined;
   return table(
     [
-      tableRow(headers.map((item, index) => headerCell(item, widths[index], color)), widths),
-      ...rows.map((row) => tableRow(row, widths)),
+      tableRow(
+        headers.map((item, index) => headerCell(item, widths[index], color, cellOptions)),
+        widths,
+      ),
+      ...rows.map((row) => tableRow(row, widths, { cellOptions })),
     ],
     widths,
   );
@@ -165,10 +175,12 @@ async function pngDimensions(bytes) {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
-function imageTransformation(dimensions, maxWidthTwips, maxHeightTwips) {
-  const maxWidth = maxWidthTwips / 15;
-  const maxHeight = maxHeightTwips / 15;
-  const ratio = Math.min(1, maxWidth / dimensions.width, maxHeight / dimensions.height);
+function imageTransformation(dimensions, maxWidthPixels, maxHeightPixels) {
+  const ratio = Math.min(
+    1,
+    maxWidthPixels / dimensions.width,
+    maxHeightPixels / dimensions.height,
+  );
   return {
     width: Math.max(1, Math.round(dimensions.width * ratio)),
     height: Math.max(1, Math.round(dimensions.height * ratio)),
@@ -222,13 +234,13 @@ function evidenceCaption(item, index, config) {
   });
 }
 
-function imageCell(item, index, width, maxHeightTwips, config) {
+function imageCell(item, index, width, config) {
   if (!item) return cell(text(label(config, 'notAvailable')), width, { verticalAlign: VerticalAlign.TOP });
 
   const transformation = imageTransformation(
     item.dimensions || { width: 1200, height: 800 },
-    width - 260,
-    maxHeightTwips,
+    (width - 260) / TWIPS_PER_PIXEL,
+    EVIDENCE_MAX_HEIGHT_PIXELS,
   );
   return cell(
     [
@@ -259,7 +271,7 @@ function evidencePathKey(value) {
   return String(value || '').replace(/\\/g, '/').toLowerCase();
 }
 
-function evidenceStepTable(testCase, loadedEvidence, config, color) {
+function evidenceStepTables(testCase, loadedEvidence, config, color) {
   const widths = [720, 2860, CONTENT_WIDTH_TWIPS - 3580];
   const evidenceByPath = new Map(
     testCase.evidence.map((item, index) => [
@@ -267,32 +279,37 @@ function evidenceStepTable(testCase, loadedEvidence, config, color) {
       { item: loadedEvidence[index], index },
     ]),
   );
-  const header = new TableRow({
-    cantSplit: true,
-    tableHeader: true,
-    children: [
-      headerCell(label(config, 'step'), widths[0], color),
-      headerCell(label(config, 'description'), widths[1], color),
-      headerCell(label(config, 'evidence'), widths[2], color),
-    ],
-  });
   const steps = testCase.steps.length
     ? testCase.steps
     : [{ stepNumber: '—', description: label(config, 'notAvailable'), channel: testCase.channel }];
-  const rows = steps.map((step) => {
+  const blocks = [];
+  for (const step of steps) {
     const linkedEvidence = step.evidencePath
       ? evidenceByPath.get(evidencePathKey(step.evidencePath))
       : null;
-    return new TableRow({
+    const header = new TableRow({
+      cantSplit: true,
+      tableHeader: true,
+      children: [
+        headerCell(label(config, 'step'), widths[0], color),
+        headerCell(label(config, 'description'), widths[1], color),
+        headerCell(label(config, 'evidence'), widths[2], color),
+      ],
+    });
+    const row = new TableRow({
       cantSplit: true,
       children: [
         cell(String(step.stepNumber), widths[0], { verticalAlign: VerticalAlign.TOP }),
         cell(step.description, widths[1], { verticalAlign: VerticalAlign.TOP }),
-        imageCell(linkedEvidence?.item || null, linkedEvidence?.index || 0, widths[2], 7800, config),
+        imageCell(linkedEvidence?.item || null, linkedEvidence?.index || 0, widths[2], config),
       ],
     });
-  });
-  return table([header, ...rows], widths);
+    const stepHeading = step.stepNumber === '—'
+      ? label(config, 'step')
+      : `${label(config, 'step')} ${step.stepNumber}`;
+    blocks.push(heading(stepHeading, HeadingLevel.HEADING_3, color), table([header, row], widths));
+  }
+  return blocks;
 }
 
 async function makeReport(config, manifest, outputPath) {
@@ -417,10 +434,10 @@ async function makeReport(config, manifest, outputPath) {
     testCase.jiraKey,
     testCase.channel,
     excludedDefectTypes.has(testCase.defectType)
-      ? `${statusLabel(testCase.status, config)} · ${label(config, 'knownBug')} · ${label(config, 'excludedFromPassRate')}`
+      ? label(config, 'knownBug')
       : statusLabel(testCase.status, config),
     testCase.evidence.length
-      ? testCase.evidence.map((item) => item.path).join('\n')
+      ? `${testCase.evidence.length} ${label(config, testCase.evidence.length === 1 ? 'captureSingular' : 'capturePlural')}`
       : label(config, 'notAvailable'),
     testCase.markdownReport || label(config, 'notAvailable'),
   ]);
@@ -437,8 +454,9 @@ async function makeReport(config, manifest, outputPath) {
       traceabilityRows.length
         ? traceabilityRows
         : [[label(config, 'notAvailable'), '', '', '', '', '']],
-      [1600, 1450, 1400, 1300, 2900, 1790],
+      [2500, 1200, 1400, 1750, 1400, 2190],
       color,
+      { compact: true },
     ),
     heading(label(config, 'testCases'), HeadingLevel.HEADING_1, color),
   );
@@ -466,14 +484,13 @@ async function makeReport(config, manifest, outputPath) {
         [CONTENT_WIDTH_TWIPS * 0.35, CONTENT_WIDTH_TWIPS * 0.65],
         color,
       ),
-      heading(label(config, 'step'), HeadingLevel.HEADING_3, color),
     );
 
     const loadedEvidence = [];
     for (const item of testCase.evidence) {
       loadedEvidence.push(await loadEvidence(item, warnings, config));
     }
-    content.push(evidenceStepTable(testCase, loadedEvidence, config, color));
+    content.push(...evidenceStepTables(testCase, loadedEvidence, config, color));
   }
 
   content.push(heading(label(config, 'knownDefects'), HeadingLevel.HEADING_1, color));

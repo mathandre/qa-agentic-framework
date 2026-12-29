@@ -50,6 +50,8 @@
     "status": "Estado",
     "evidence": "Evidencias",
     "markdownReport": "Reporte Markdown",
+    "captureSingular": "captura",
+    "capturePlural": "capturas",
     "viewport": "Viewport",
     "step": "Paso",
     "description": "Descripción",
