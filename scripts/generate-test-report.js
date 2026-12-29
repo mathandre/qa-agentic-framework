@@ -23,7 +23,10 @@ const { validateManifest } = require('./validate-manifest');
 const ROOT = path.resolve(__dirname, '..');
 const CONTENT_WIDTH_TWIPS = 10440;
 const TWIPS_PER_PIXEL = 15;
-const EVIDENCE_MAX_HEIGHT_PIXELS = 360;
+const DESKTOP_EVIDENCE_MAX_WIDTH_PIXELS = 260;
+const DESKTOP_EVIDENCE_MAX_HEIGHT_PIXELS = 180;
+const MOBILE_EVIDENCE_MAX_WIDTH_PIXELS = 170;
+const MOBILE_EVIDENCE_MAX_HEIGHT_PIXELS = 220;
 const TABLE_BORDER = {
   color: 'D8E0E7',
   style: BorderStyle.SINGLE,
@@ -245,112 +248,126 @@ async function loadEvidence(item, warnings, config) {
   }
 }
 
-function evidenceCaption(item, index, caseId, config) {
-  const dimensions = item.dimensions
-    ? `${item.dimensions.width} × ${item.dimensions.height}`
-    : label(config, 'notAvailable');
-  const description = stepDescription(item, caseId, config);
+function evidenceCaption(item, caseId, config) {
+  const fileName = path.basename(item.path);
+  const shortFileName = fileName.startsWith(`${caseId}-`)
+    ? fileName.slice(caseId.length + 1)
+    : fileName;
   return new Paragraph({
-    keepNext: true,
-    spacing: { before: 80, after: 100 },
+    alignment: AlignmentType.CENTER,
+    spacing: { before: 35, after: 35 },
     children: [
       new TextRun({
-        text: `${index + 1}. ${description} · ${item.channel} · ${dimensions}`,
-        size: 18,
+        text: `${shortFileName} · ${item.channel}`,
+        size: 16,
         color: '475569',
       }),
     ],
   });
 }
 
-function imageCell(item, index, width, caseId, config) {
-  if (!item) return cell(text(label(config, 'notAvailable')), width, { verticalAlign: VerticalAlign.TOP });
+function evidenceGridCell(testCase, step, evidence, width, columns, config, color) {
+  const isDesktop = columns === 2;
+  const maxWidthPixels = isDesktop
+    ? DESKTOP_EVIDENCE_MAX_WIDTH_PIXELS
+    : MOBILE_EVIDENCE_MAX_WIDTH_PIXELS;
+  const maxHeightPixels = isDesktop
+    ? DESKTOP_EVIDENCE_MAX_HEIGHT_PIXELS
+    : MOBILE_EVIDENCE_MAX_HEIGHT_PIXELS;
+  const content = [
+    text(`${label(config, 'step')} ${step.stepNumber}`, {
+      keepNext: true,
+      spacing: { before: 0, after: 50 },
+      run: { bold: true, color, size: 18 },
+    }),
+    text(stepDescription(step, testCase.caseId, config), {
+      keepNext: Boolean(evidence),
+      spacing: { before: 0, after: 60 },
+      run: { size: 18 },
+    }),
+  ];
 
-  const isTallDesktopCapture =
-    item.channel === 'web-desktop' &&
-    item.dimensions &&
-    item.dimensions.height > item.dimensions.width;
-  const maxHeightPixels = isTallDesktopCapture
-    ? Math.round(EVIDENCE_MAX_HEIGHT_PIXELS * 0.92)
-    : EVIDENCE_MAX_HEIGHT_PIXELS;
-  const transformation = imageTransformation(
-    item.dimensions || { width: 1200, height: 800 },
-    (width - 260) / TWIPS_PER_PIXEL,
-    maxHeightPixels,
-  );
-  return cell(
-    [
+  if (evidence) {
+    const transformation = imageTransformation(
+      evidence.dimensions || { width: 1200, height: 800 },
+      Math.min(maxWidthPixels, (width - 180) / TWIPS_PER_PIXEL),
+      maxHeightPixels,
+    );
+    content.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
         keepNext: true,
-        spacing: { before: 40, after: 40 },
+        spacing: { before: 30, after: 30 },
         children: [
           new ImageRun({
-            data: item.data,
+            data: evidence.data,
             transformation,
             altText: {
-              title: path.basename(item.path),
-              description: item.description || path.basename(item.path),
-              name: path.basename(item.path),
+              title: path.basename(evidence.path),
+              description: evidence.description || path.basename(evidence.path),
+              name: path.basename(evidence.path),
             },
           }),
         ],
       }),
-      evidenceCaption(item, index, caseId, config),
-    ],
-    width,
-    { verticalAlign: VerticalAlign.TOP },
-  );
+      evidenceCaption(evidence, testCase.caseId, config),
+    );
+  } else {
+    content.push(text(label(config, 'notAvailable'), { spacing: { before: 0, after: 60 } }));
+  }
+
+  return cell(content, width, {
+    verticalAlign: VerticalAlign.TOP,
+    margins: { top: 60, bottom: 60, left: 80, right: 80 },
+  });
 }
 
 function evidencePathKey(value) {
   return String(value || '').replace(/\\/g, '/').toLowerCase();
 }
 
-function evidenceStepTables(testCase, loadedEvidence, config, color) {
-  const widths = [720, 2860, CONTENT_WIDTH_TWIPS - 3580];
+function evidenceGridTable(testCase, loadedEvidence, config, color) {
+  const columns = testCase.channel === 'web-desktop' ? 2 : 3;
+  const baseWidth = Math.floor(CONTENT_WIDTH_TWIPS / columns);
+  const widths = Array.from({ length: columns }, (_, index) =>
+    index === columns - 1
+      ? CONTENT_WIDTH_TWIPS - baseWidth * (columns - 1)
+      : baseWidth,
+  );
   const evidenceByPath = new Map(
     testCase.evidence.map((item, index) => [
       evidencePathKey(item.path),
       { item: loadedEvidence[index], index },
     ]),
   );
-  const steps = testCase.steps.length
-    ? testCase.steps
-    : [{ stepNumber: '—', description: label(config, 'notAvailable'), channel: testCase.channel }];
-  const blocks = [];
-  for (const step of steps) {
-    const linkedEvidence = step.evidencePath
-      ? evidenceByPath.get(evidencePathKey(step.evidencePath))
-      : null;
-    const header = new TableRow({
-      cantSplit: true,
-      tableHeader: true,
-      children: [
-        headerCell(label(config, 'step'), widths[0], color),
-        headerCell(label(config, 'description'), widths[1], color),
-        headerCell(label(config, 'evidence'), widths[2], color),
-      ],
+  const rows = [];
+  for (let index = 0; index < testCase.steps.length; index += columns) {
+    const stepCells = testCase.steps.slice(index, index + columns).map((step, cellIndex) => {
+      const linkedEvidence = step.evidencePath
+        ? evidenceByPath.get(evidencePathKey(step.evidencePath))
+        : null;
+      return evidenceGridCell(
+        testCase,
+        step,
+        linkedEvidence?.item || null,
+        widths[cellIndex],
+        columns,
+        config,
+        color,
+      );
     });
-    const row = new TableRow({
+    while (stepCells.length < columns) {
+      stepCells.push(cell('', widths[stepCells.length], {
+        verticalAlign: VerticalAlign.TOP,
+        margins: { top: 60, bottom: 60, left: 80, right: 80 },
+      }));
+    }
+    rows.push(new TableRow({
       cantSplit: true,
-      children: [
-        cell(String(step.stepNumber), widths[0], { verticalAlign: VerticalAlign.TOP }),
-        cell(stepDescription(step, testCase.caseId, config), widths[1], { verticalAlign: VerticalAlign.TOP }),
-        imageCell(linkedEvidence?.item || null, linkedEvidence?.index || 0, widths[2], testCase.caseId, config),
-      ],
-    });
-    const stepHeading = step.stepNumber === '—'
-      ? label(config, 'step')
-      : `${label(config, 'step')} ${step.stepNumber}`;
-    blocks.push(
-      heading(stepHeading, HeadingLevel.HEADING_3, color, {
-        pageBreakBefore: step.stepNumber !== '—',
-      }),
-      table([header, row], widths),
-    );
+      children: stepCells,
+    }));
   }
-  return blocks;
+  return rows.length ? table(rows, widths) : null;
 }
 
 async function makeReport(config, manifest, outputPath) {
@@ -531,7 +548,16 @@ async function makeReport(config, manifest, outputPath) {
     for (const item of testCase.evidence) {
       loadedEvidence.push(await loadEvidence(item, warnings, config));
     }
-    content.push(...evidenceStepTables(testCase, loadedEvidence, config, color));
+    if (testCase.steps.length > 0) {
+      content.push(
+        heading(label(config, 'evidenceSteps'), HeadingLevel.HEADING_3, color, {
+          pageBreakBefore: true,
+        }),
+        evidenceGridTable(testCase, loadedEvidence, config, color),
+      );
+    } else {
+      content.push(text(label(config, 'notAvailable')));
+    }
   }
 
   content.push(heading(label(config, 'knownDefects'), HeadingLevel.HEADING_1, color));

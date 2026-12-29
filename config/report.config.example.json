@@ -54,6 +54,7 @@
     "capturePlural": "capturas",
     "viewport": "Viewport",
     "step": "Paso",
+    "evidenceSteps": "Evidencias por paso",
     "description": "Descripción",
     "result": "Resultado",
     "testCount": "Casos incluidos en el cálculo",
