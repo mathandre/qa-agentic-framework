@@ -43,3 +43,9 @@ Para aprovechar al máximo la arquitectura híbrida y agéntica, el cliente debe
 | **Ejecución en CI** | `ubuntu-latest` (Chromium) | `ubuntu-latest` (Chromium) | **38–55 s** en total |
 
 📊 **[Ver último reporte HTML de Playwright en vivo](https://mathandre.github.io/qa-agentic-framework/)**
+
+## Reporte de cierre QA (white-label)
+
+- Para un reporte de cliente, guarda el JSON de `config/report.config.json` como el secret de Actions `REPORT_CONFIG_JSON`. El workflow lo carga antes de generar DOCX/PDF. Configura opcionalmente la variable de Actions `REPORT_PAGES_URL` con la URL del reporte publicado.
+- Las credenciales de Jira se configuran como secrets `JIRA_BASE_URL`, `JIRA_EMAIL` y `JIRA_API_TOKEN`. Para re-ejecuciones, activa la variable de Actions `JIRA_CLEAN_PREVIOUS` con valor `true`; antes de subir, el uploader elimina solo adjuntos del ticket cuyos nombres coinciden exactamente con los archivos locales de `evidence/`. El valor predeterminado es `false`. El usuario de Jira necesita permiso para borrar adjuntos; si falla la limpieza, el uploader avisa y continúa con la subida.
+- El layout de producción es `Paso | Descripción | Evidencias`, con una captura en cada fila. Un diseño de evidencias multi-columna tipo plantilla bancaria/telco queda fuera de este cierre y puede evaluarse como mejora futura opcional.

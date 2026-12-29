@@ -40,11 +40,85 @@ async function uploadAttachment(baseUrl, authorization, issueKey, filePath) {
   console.log(`Attached ${issueKey}/${fileName} to Jira.`);
 }
 
+function responseError(action, issueKey, fileName, response, responseBody = '') {
+  const context = fileName ? ` ${issueKey}/${fileName}` : ` for ${issueKey}`;
+  const permissionHint =
+    response.status === 401 || response.status === 403
+      ? ' Check that the Jira account has permission to delete attachments.'
+      : '';
+  const details = responseBody ? `; response: ${responseBody.slice(0, 500)}` : '';
+  return new Error(
+    `Unable to ${action}${context}: HTTP ${response.status} ${response.statusText}` +
+      `${permissionHint}${details}`,
+  );
+}
+
+async function listIssueAttachments(baseUrl, authorization, issueKey) {
+  const response = await fetch(
+    `${baseUrl}/rest/api/3/issue/${encodeURIComponent(issueKey)}?fields=attachment`,
+    {
+      headers: { Authorization: authorization, Accept: 'application/json' },
+    },
+  );
+  if (!response.ok) {
+    throw responseError('list existing Jira attachments', issueKey, null, response, await response.text());
+  }
+
+  const issue = await response.json();
+  const attachments = issue?.fields?.attachment;
+  if (!Array.isArray(attachments)) {
+    throw new Error(`Jira response did not include an attachment list for ${issueKey}.`);
+  }
+  return attachments;
+}
+
+async function deletePreviousAttachments(baseUrl, authorization, issueKey, fileNames) {
+  const currentFileNames = new Set(fileNames);
+  const attachments = await listIssueAttachments(baseUrl, authorization, issueKey);
+  const previous = attachments.filter(
+    (attachment) =>
+      typeof attachment?.filename === 'string' &&
+      currentFileNames.has(attachment.filename),
+  );
+
+  for (const attachment of previous) {
+    if (!attachment.id) {
+      console.warn(
+        `Skipping prior framework attachment ${issueKey}/${attachment.filename}: Jira response has no attachment ID.`,
+      );
+      continue;
+    }
+
+    const response = await fetch(
+      `${baseUrl}/rest/api/3/attachment/${encodeURIComponent(attachment.id)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: authorization, Accept: 'application/json' },
+      },
+    );
+    if (!response.ok) {
+      throw responseError(
+        'delete prior framework attachment',
+        issueKey,
+        attachment.filename,
+        response,
+        await response.text(),
+      );
+    }
+    console.log(`Removed prior framework attachment ${issueKey}/${attachment.filename}.`);
+  }
+
+  console.log(
+    `Jira attachment cleanup for ${issueKey}: ${previous.length} matching prior attachment(s).`,
+  );
+}
+
 async function main() {
   const baseUrl = getRequiredEnvironment('JIRA_BASE_URL').replace(/\/+$/, '');
   const email = getRequiredEnvironment('JIRA_EMAIL');
   const apiToken = getRequiredEnvironment('JIRA_API_TOKEN');
   const authorization = `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`;
+  const cleanPrevious = process.env.JIRA_CLEAN_PREVIOUS?.trim().toLowerCase() === 'true';
 
   let issueDirectories;
   try {
@@ -72,6 +146,15 @@ async function main() {
       .map((entry) => entry.name)
       .sort((left, right) => left.localeCompare(right));
 
+    if (cleanPrevious && attachments.length > 0) {
+      try {
+        await deletePreviousAttachments(baseUrl, authorization, directory.name, attachments);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`Jira cleanup warning: ${message} Continuing with evidence upload.`);
+      }
+    }
+
     for (const fileName of attachments) {
       try {
         await uploadAttachment(
@@ -95,7 +178,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { deletePreviousAttachments, listIssueAttachments };

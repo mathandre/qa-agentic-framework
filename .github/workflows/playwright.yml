@@ -50,6 +50,7 @@ jobs:
           JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_CLEAN_PREVIOUS: ${{ vars.JIRA_CLEAN_PREVIOUS || 'false' }}
         run: node scripts/upload-jira-evidence.js
 
       - name: Load optional white-label report configuration

@@ -144,6 +144,12 @@ function formatViewport(viewport, config) {
   return `${viewport.width} × ${viewport.height}`;
 }
 
+function formatReleaseWindow(config) {
+  const start = config.releaseWindow?.start || label(config, 'notAvailable');
+  const end = config.releaseWindow?.end || label(config, 'notAvailable');
+  return `${start} \u2014 ${end}`;
+}
+
 function statusLabel(status, config) {
   if (status === 'passed') return label(config, 'passed');
   if (status === 'failed' || status === 'timedOut') return label(config, 'failed');
@@ -481,7 +487,7 @@ async function makeReport(config, manifest, outputPath) {
       color,
     ),
     text(
-      `${label(config, 'releaseWindow')}: ${config.releaseWindow?.start || label(config, 'notAvailable')} — ${config.releaseWindow?.end || label(config, 'notAvailable')}`,
+      `${label(config, 'releaseWindow')}: ${formatReleaseWindow(config)}`,
     ),
     heading(label(config, 'traceability'), HeadingLevel.HEADING_1, color),
   );
@@ -597,7 +603,7 @@ async function makeReport(config, manifest, outputPath) {
         [label(config, 'pagesReport'), manifest.project.pagesUrl || label(config, 'notAvailable')],
         [
           label(config, 'releaseWindow'),
-          `${config.releaseWindow?.start || label(config, 'notAvailable')} — ${config.releaseWindow?.end || label(config, 'notAvailable')}`,
+          formatReleaseWindow(config),
         ],
         [label(config, 'warnings'), warnings.length ? String(warnings.length) : '0'],
       ],
