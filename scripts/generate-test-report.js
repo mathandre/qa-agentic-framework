@@ -63,11 +63,12 @@ function text(value, { run = {}, ...paragraphOptions } = {}) {
   });
 }
 
-function heading(value, level = HeadingLevel.HEADING_1, color) {
+function heading(value, level = HeadingLevel.HEADING_1, color, options = {}) {
   return new Paragraph({
     heading: level,
     keepNext: true,
     spacing: { before: 240, after: 140 },
+    ...options,
     children: [new TextRun({ text: value, color, bold: true })],
   });
 }
@@ -342,7 +343,12 @@ function evidenceStepTables(testCase, loadedEvidence, config, color) {
     const stepHeading = step.stepNumber === '—'
       ? label(config, 'step')
       : `${label(config, 'step')} ${step.stepNumber}`;
-    blocks.push(heading(stepHeading, HeadingLevel.HEADING_3, color), table([header, row], widths));
+    blocks.push(
+      heading(stepHeading, HeadingLevel.HEADING_3, color, {
+        pageBreakBefore: step.stepNumber !== '—',
+      }),
+      table([header, row], widths),
+    );
   }
   return blocks;
 }
@@ -496,7 +502,9 @@ async function makeReport(config, manifest, outputPath) {
 
   for (const testCase of manifest.cases) {
     content.push(
-      heading(`${testCase.caseId} — ${testCase.title}`, HeadingLevel.HEADING_2, color),
+      heading(`${testCase.caseId} — ${testCase.title}`, HeadingLevel.HEADING_2, color, {
+        pageBreakBefore: true,
+      }),
       text(
         `${label(config, 'jiraTicket')}: ${testCase.jiraKey} · ${label(config, 'channel')}: ${testCase.channel} · ${label(config, 'status')}: ${caseStatusLabel(testCase, config, excludedDefectTypes)}`,
         { keepNext: true, run: { color: '475569', size: 18 } },
