@@ -13,6 +13,11 @@ on:
         default: 'staging'
         type: choice
         options: [staging, qa, prod]
+      report_scope:
+        description: 'Prefijo opcional para aislar el cierre (por ejemplo SAUCE-)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -35,14 +40,66 @@ jobs:
       - name: Install Chromium with system dependencies
         run: npx playwright install --with-deps chromium
 
-      - name: Run critical checkout tests
+      - name: Run critical checkout and multi-module tests
+        id: test_suites
         env:
           TEST_ENV: ${{ inputs.test_env || 'staging' }}
-        run: >-
-          npx playwright test
-          tests/smoke/checkout.spec.ts
-          tests/e2e/checkout-hybrid.spec.ts
-          --project=chromium
+        run: |
+          set +e
+          npx playwright test \
+            tests/smoke/checkout.spec.ts \
+            tests/e2e/checkout-hybrid.spec.ts \
+            tests/ui/saucedemo-login.spec.ts \
+            tests/ui/saucedemo-cart-checkout.spec.ts \
+            tests/ui/nopcommerce-login.e2e.spec.ts \
+            --project=chromium
+          test_exit_code=$?
+          set -e
+          if [ "$test_exit_code" -ne 0 ]; then
+            node <<'NODE'
+          const fs = require('node:fs');
+          const reportPath = 'test-results/report.json';
+          if (!fs.existsSync(reportPath)) {
+            console.error('Playwright failed without producing test-results/report.json.');
+            process.exit(1);
+          }
+          const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+          const environmentBlockPattern =
+            /\b(?:cloudflare|cloud\s*flare|waf|web application firewall|security verification|security challenge|verify you are human|checking your browser)\b/i;
+          const environmentBlocks = [];
+          const otherFailures = [];
+          function visit(suites = []) {
+            for (const suite of suites) {
+              for (const spec of suite.specs || []) {
+                for (const test of spec.tests || []) {
+                  const results = test.results || [];
+                  const result = results[results.length - 1];
+                  if (
+                    !result ||
+                    !['failed', 'timedOut', 'unexpected', 'unknown'].includes(result.status)
+                  ) continue;
+                  const diagnostic = [
+                    result.error?.message,
+                    ...(result.errors || []).map((error) => error?.message),
+                  ].filter(Boolean).join('\n');
+                  const title = `${spec.file || ''} - ${spec.title || 'untitled test'}`;
+                  if (environmentBlockPattern.test(diagnostic)) environmentBlocks.push(title);
+                  else otherFailures.push(title);
+                }
+              }
+              visit(suite.suites || []);
+            }
+          }
+          visit(report.suites || []);
+          if (otherFailures.length || !environmentBlocks.length) {
+            console.error('Playwright failures are not limited to diagnosed WAF/Cloudflare blocks.');
+            for (const title of otherFailures) console.error(`- ${title}`);
+            if (!environmentBlocks.length) console.error('No WAF/Cloudflare failure was identified.');
+            process.exit(1);
+          }
+          console.log(`Tolerating ${environmentBlocks.length} diagnosed WAF/Cloudflare block(s); the manifest will classify them as ENV_BLOCK.`);
+          NODE
+          fi
 
       - name: Upload evidence to Jira
         if: always()
@@ -56,10 +113,32 @@ jobs:
       - name: Load optional white-label report configuration
         if: always()
         env:
-          REPORT_CONFIG_JSON: ${{ secrets.REPORT_CONFIG_JSON }}
+          REPORT_CONFIG_SECRET: ${{ secrets.REPORT_CONFIG_JSON }}
+          REPORT_CONFIG_VARIABLE: ${{ vars.REPORT_CONFIG_JSON }}
         run: |
-          if [ -n "$REPORT_CONFIG_JSON" ]; then
-            node -e 'const fs = require("node:fs"); const config = JSON.parse(process.env.REPORT_CONFIG_JSON); fs.writeFileSync("config/report.config.json", `${JSON.stringify(config, null, 2)}\n`);'
+          if [ -n "$REPORT_CONFIG_SECRET" ]; then
+            config_json="$REPORT_CONFIG_SECRET"
+            config_source="GitHub Actions secret REPORT_CONFIG_JSON"
+          elif [ -n "$REPORT_CONFIG_VARIABLE" ]; then
+            config_json="$REPORT_CONFIG_VARIABLE"
+            config_source="GitHub Actions variable REPORT_CONFIG_JSON"
+          else
+            config_json=""
+            config_source=""
+          fi
+
+          if [ -n "$config_source" ]; then
+            REPORT_CONFIG_JSON="$config_json" node <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(process.env.REPORT_CONFIG_JSON);
+          if (!config || typeof config !== 'object' || Array.isArray(config)) {
+            throw new Error('REPORT_CONFIG_JSON must contain a JSON object.');
+          }
+          fs.writeFileSync('config/report.config.json', `${JSON.stringify(config, null, 2)}\n`);
+          NODE
+            echo "Loaded white-label configuration from $config_source."
+          else
+            echo "No white-label configuration provided; using the repository default."
           fi
 
       - name: Install LibreOffice Writer
@@ -73,9 +152,17 @@ jobs:
         env:
           TEST_ENV: ${{ inputs.test_env || 'staging' }}
           REPORT_PAGES_URL: ${{ vars.REPORT_PAGES_URL }}
+          SCOPE_PREFIX: ${{ inputs.report_scope || vars.SCOPE_PREFIX || '' }}
         run: |
-          npm run report:manifest
-          npm run report:pdf
+          if [ -n "$SCOPE_PREFIX" ]; then
+            echo "Generating closure reports for scope prefix: $SCOPE_PREFIX"
+            npm run report:manifest -- --scope "$SCOPE_PREFIX"
+            npm run report:pdf -- --scope "$SCOPE_PREFIX"
+          else
+            echo "Generating consolidated closure reports without a scope filter."
+            npm run report:manifest
+            npm run report:pdf
+          fi
 
       - name: Upload Playwright reports and test results
         if: ${{ !cancelled() }}
