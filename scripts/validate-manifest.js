@@ -13,6 +13,10 @@ function addError(errors, condition, message) {
   if (!condition) errors.push(message);
 }
 
+function normalizedEvidencePath(value) {
+  return String(value).replace(/\\/g, '/').toLowerCase();
+}
+
 function validateManifest(manifest) {
   const errors = [];
   addError(errors, isObject(manifest), 'manifest must be an object');
@@ -83,6 +87,7 @@ function validateManifest(manifest) {
       }
 
       addError(errors, Array.isArray(testCase.evidence), `${location}.evidence must be an array`);
+      const evidencePaths = new Set();
       if (Array.isArray(testCase.evidence)) {
         for (const [evidenceIndex, evidence] of testCase.evidence.entries()) {
           const evidenceLocation = `${location}.evidence[${evidenceIndex}]`;
@@ -91,10 +96,17 @@ function validateManifest(manifest) {
           addError(errors, typeof evidence.path === 'string' && !!evidence.path, `${evidenceLocation}.path is required`);
           addError(errors, CHANNELS.has(evidence.channel), `${evidenceLocation}.channel is invalid`);
           addError(errors, typeof evidence.exists === 'boolean', `${evidenceLocation}.exists must be boolean`);
+          if (typeof evidence.path === 'string' && evidence.path) {
+            const key = normalizedEvidencePath(evidence.path);
+            addError(errors, !evidencePaths.has(key), `${evidenceLocation}.path duplicates another screenshot`);
+            evidencePaths.add(key);
+          }
         }
       }
 
       addError(errors, Array.isArray(testCase.steps), `${location}.steps must be an array`);
+      const stepNumbers = new Set();
+      const linkedEvidencePaths = new Set();
       if (Array.isArray(testCase.steps)) {
         for (const [stepIndex, step] of testCase.steps.entries()) {
           const stepLocation = `${location}.steps[${stepIndex}]`;
@@ -105,9 +117,38 @@ function validateManifest(manifest) {
             Number.isInteger(step.stepNumber) && step.stepNumber > 0,
             `${stepLocation}.stepNumber must be a positive integer`,
           );
+          if (Number.isInteger(step.stepNumber)) {
+            addError(
+              errors,
+              !stepNumbers.has(step.stepNumber),
+              `${stepLocation}.stepNumber duplicates another step`,
+            );
+            stepNumbers.add(step.stepNumber);
+          }
           addError(errors, typeof step.description === 'string', `${stepLocation}.description is required`);
           addError(errors, CHANNELS.has(step.channel), `${stepLocation}.channel is invalid`);
+          if (typeof step.evidencePath === 'string' && step.evidencePath) {
+            const key = normalizedEvidencePath(step.evidencePath);
+            addError(
+              errors,
+              evidencePaths.has(key),
+              `${stepLocation}.evidencePath does not match an evidence item`,
+            );
+            addError(
+              errors,
+              !linkedEvidencePaths.has(key),
+              `${stepLocation}.evidencePath is linked by more than one step`,
+            );
+            linkedEvidencePaths.add(key);
+          }
         }
+      }
+      for (const evidencePath of evidencePaths) {
+        addError(
+          errors,
+          linkedEvidencePaths.has(evidencePath),
+          `${location}.evidence path is not linked to a step`,
+        );
       }
 
       if (testCase.defectType !== undefined && testCase.defectType !== null) {

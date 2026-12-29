@@ -223,17 +223,19 @@ function evidenceCaption(item, index, config) {
 }
 
 function imageCell(item, index, width, maxHeightTwips, config) {
-  const paragraphs = [];
-  if (item) {
-    const transformation = imageTransformation(
-      item.dimensions || { width: 1200, height: 800 },
-      width - 260,
-      maxHeightTwips,
-    );
-    paragraphs.push(
+  if (!item) return cell(text(label(config, 'notAvailable')), width, { verticalAlign: VerticalAlign.TOP });
+
+  const transformation = imageTransformation(
+    item.dimensions || { width: 1200, height: 800 },
+    width - 260,
+    maxHeightTwips,
+  );
+  return cell(
+    [
       new Paragraph({
         alignment: AlignmentType.CENTER,
         keepNext: true,
+        spacing: { before: 40, after: 40 },
         children: [
           new ImageRun({
             data: item.data,
@@ -247,73 +249,50 @@ function imageCell(item, index, width, maxHeightTwips, config) {
         ],
       }),
       evidenceCaption(item, index, config),
-    );
-  } else {
-    paragraphs.push(text(label(config, 'noEvidence')));
-  }
-  return cell(paragraphs, width, { verticalAlign: VerticalAlign.TOP });
+    ],
+    width,
+    { verticalAlign: VerticalAlign.TOP },
+  );
 }
 
-function evidenceTables(loadedEvidence, warnings, config) {
-  const blocks = [];
-  let index = 0;
-  while (index < loadedEvidence.length) {
-    const current = loadedEvidence[index];
-    if (!current) {
-      index += 1;
-      continue;
-    }
-
-    const isPortrait =
-      current.dimensions && current.dimensions.height > current.dimensions.width;
-    if (!isPortrait) {
-      const widths = [CONTENT_WIDTH_TWIPS];
-      blocks.push(
-        table(
-          [
-            new TableRow({
-              cantSplit: true,
-              children: [imageCell(current, index, widths[0], 7800, config)],
-            }),
-          ],
-          widths,
-        ),
-      );
-      index += 1;
-      continue;
-    }
-
-    const first = { item: current, index };
-    const next = loadedEvidence[index + 1];
-    const nextIsPortrait =
-      next?.dimensions && next.dimensions.height > next.dimensions.width;
-    const second = nextIsPortrait ? { item: next, index: index + 1 } : null;
-    const widths = [CONTENT_WIDTH_TWIPS / 2, CONTENT_WIDTH_TWIPS / 2];
-    blocks.push(
-      table(
-        [
-          new TableRow({
-            cantSplit: true,
-            children: [
-              imageCell(first.item, first.index, widths[0], 5700, config),
-              imageCell(second?.item || null, second?.index ?? index + 1, widths[1], 5700, config),
-            ],
-          }),
-        ],
-        widths,
-      ),
-    );
-    index += second ? 2 : 1;
-  }
-
-  if (loadedEvidence.some((item) => item === null)) {
-    warnings.push('One or more optional evidence files were not embedded.');
-  }
-  return blocks;
+function evidencePathKey(value) {
+  return String(value || '').replace(/\\/g, '/').toLowerCase();
 }
 
-function deduplicate(values) {
-  return [...new Set(values.filter(Boolean))];
+function evidenceStepTable(testCase, loadedEvidence, config, color) {
+  const widths = [720, 2860, CONTENT_WIDTH_TWIPS - 3580];
+  const evidenceByPath = new Map(
+    testCase.evidence.map((item, index) => [
+      evidencePathKey(item.path),
+      { item: loadedEvidence[index], index },
+    ]),
+  );
+  const header = new TableRow({
+    cantSplit: true,
+    tableHeader: true,
+    children: [
+      headerCell(label(config, 'step'), widths[0], color),
+      headerCell(label(config, 'description'), widths[1], color),
+      headerCell(label(config, 'evidence'), widths[2], color),
+    ],
+  });
+  const steps = testCase.steps.length
+    ? testCase.steps
+    : [{ stepNumber: '—', description: label(config, 'notAvailable'), channel: testCase.channel }];
+  const rows = steps.map((step) => {
+    const linkedEvidence = step.evidencePath
+      ? evidenceByPath.get(evidencePathKey(step.evidencePath))
+      : null;
+    return new TableRow({
+      cantSplit: true,
+      children: [
+        cell(String(step.stepNumber), widths[0], { verticalAlign: VerticalAlign.TOP }),
+        cell(step.description, widths[1], { verticalAlign: VerticalAlign.TOP }),
+        imageCell(linkedEvidence?.item || null, linkedEvidence?.index || 0, widths[2], 7800, config),
+      ],
+    });
+  });
+  return table([header, ...rows], widths);
 }
 
 async function makeReport(config, manifest, outputPath) {
@@ -327,6 +306,9 @@ async function makeReport(config, manifest, outputPath) {
   const excludedDefectTypes = new Set(approvalRules.excludeDefectTypesFromPassRate || []);
   const approvalCases = manifest.cases.filter(
     (testCase) => !excludedDefectTypes.has(testCase.defectType),
+  );
+  const excludedCases = manifest.cases.filter(
+    (testCase) => excludedDefectTypes.has(testCase.defectType),
   );
   const counts = countStatuses(approvalCases);
   const passRate =
@@ -414,6 +396,7 @@ async function makeReport(config, manifest, outputPath) {
       [label(config, 'description'), label(config, 'result')],
       [
         [label(config, 'testCount'), String(approvalCases.length)],
+        [label(config, 'excludedFromPassRate'), String(excludedCases.length)],
         [label(config, 'passedCount'), String(counts.passed)],
         [label(config, 'failedCount'), String(counts.failed)],
         [label(config, 'skippedCount'), String(counts.skipped)],
@@ -433,10 +416,12 @@ async function makeReport(config, manifest, outputPath) {
     `${testCase.caseId} — ${testCase.title}`,
     testCase.jiraKey,
     testCase.channel,
-    statusLabel(testCase.status, config),
+    excludedDefectTypes.has(testCase.defectType)
+      ? `${statusLabel(testCase.status, config)} · ${label(config, 'knownBug')} · ${label(config, 'excludedFromPassRate')}`
+      : statusLabel(testCase.status, config),
     testCase.evidence.length
       ? testCase.evidence.map((item) => item.path).join('\n')
-      : label(config, 'noEvidence'),
+      : label(config, 'notAvailable'),
     testCase.markdownReport || label(config, 'notAvailable'),
   ]);
   content.push(
@@ -484,27 +469,11 @@ async function makeReport(config, manifest, outputPath) {
       heading(label(config, 'step'), HeadingLevel.HEADING_3, color),
     );
 
-    const stepRows = testCase.steps.map((step) => [
-      String(step.stepNumber),
-      step.description,
-      `${step.channel}${step.evidencePath ? `\n${step.evidencePath}` : ''}`,
-    ]);
-    content.push(
-      buildTable(
-        [label(config, 'step'), label(config, 'description'), label(config, 'evidence')],
-        stepRows.length
-          ? stepRows
-          : [['—', label(config, 'noEvidence'), label(config, 'notAvailable')]],
-        [900, 4100, 5440],
-        color,
-      ),
-    );
-
     const loadedEvidence = [];
     for (const item of testCase.evidence) {
       loadedEvidence.push(await loadEvidence(item, warnings, config));
     }
-    content.push(...evidenceTables(loadedEvidence, warnings, config));
+    content.push(evidenceStepTable(testCase, loadedEvidence, config, color));
   }
 
   content.push(heading(label(config, 'knownDefects'), HeadingLevel.HEADING_1, color));

@@ -16,6 +16,10 @@ function relativeEvidencePath(ticketDirectory, fileName) {
   return path.posix.join(ticketDirectory, fileName);
 }
 
+function evidenceKey(value) {
+  return path.posix.basename(String(value).replace(/\\/g, '/')).toLowerCase();
+}
+
 function caseIdFromText(value) {
   return value.match(/\b[A-Z][A-Z0-9]+-\d+\b/)?.[0] || null;
 }
@@ -117,7 +121,11 @@ async function main() {
       const caseId = caseIdFromText(entry.name);
       if (!caseId) continue;
       if (!discoveredFiles.has(caseId)) discoveredFiles.set(caseId, []);
-      discoveredFiles.get(caseId).push({
+      const caseFiles = discoveredFiles.get(caseId);
+      if (caseFiles.some((file) => evidenceKey(file.fileName) === evidenceKey(entry.name))) {
+        continue;
+      }
+      caseFiles.push({
         ticketKey: ticketDirectory.name,
         fileName: entry.name,
         fullPath: path.join(ticketPath, entry.name),
@@ -147,15 +155,19 @@ async function main() {
     }
 
     const channel = template.channel || 'web-desktop';
-    const evidenceTemplates = new Map(
-      (template.evidence || []).map((item) => [path.basename(item.path), item]),
-    );
-    const evidence = [];
+    const evidenceTemplates = new Map();
+    for (const item of template.evidence || []) {
+      const key = evidenceKey(item.path);
+      if (!evidenceTemplates.has(key)) evidenceTemplates.set(key, item);
+    }
+    const evidenceByScreenshot = new Map();
     for (const file of files.filter((item) =>
       ['.png', '.jpg', '.jpeg'].includes(path.extname(item.fileName).toLowerCase()),
     )) {
       const relativePath = relativeEvidencePath(file.ticketKey, file.fileName);
-      const evidenceTemplate = evidenceTemplates.get(file.fileName) || {};
+      const key = evidenceKey(file.fileName);
+      if (evidenceByScreenshot.has(key)) continue;
+      const evidenceTemplate = evidenceTemplates.get(key) || {};
       const item = {
         path: relativePath,
         channel: evidenceTemplate.channel || channel,
@@ -166,16 +178,18 @@ async function main() {
         const dimensions = await readPngDimensions(file.fullPath);
         if (dimensions) item.dimensions = dimensions;
       }
-      evidence.push(item);
+      evidenceByScreenshot.set(key, item);
     }
 
     for (const evidenceTemplate of template.evidence || []) {
-      if (evidence.some((item) => item.path === evidenceTemplate.path)) continue;
-      evidence.push({ ...evidenceTemplate, exists: false });
+      const key = evidenceKey(evidenceTemplate.path);
+      if (evidenceByScreenshot.has(key)) continue;
+      evidenceByScreenshot.set(key, { ...evidenceTemplate, exists: false });
       if (path.extname(evidenceTemplate.path).toLowerCase() === '.png') {
         warnings.push(`Optional evidence is missing: ${evidenceTemplate.path}`);
       }
     }
+    const evidence = [...evidenceByScreenshot.values()];
 
     const reportFile = files.find(
       (file) => path.extname(file.fileName).toLowerCase() === '.md',
@@ -212,7 +226,12 @@ async function main() {
         description: item.description || path.basename(item.path),
         channel: item.channel,
         evidencePath: item.path,
-      })),
+      })).filter((step, index, steps) =>
+        steps.findIndex((candidate) =>
+          candidate.stepNumber === step.stepNumber ||
+          (candidate.evidencePath && candidate.evidencePath === step.evidencePath),
+        ) === index,
+      ),
       defectType: template.defectType || null,
       defectDescription: template.defectDescription || '',
     };

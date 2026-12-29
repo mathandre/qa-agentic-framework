@@ -98,6 +98,7 @@
       "additionalProperties": false
     },
     "evidence": {
+      "$comment": "Evidence paths must be unique per case and linked one-to-one from steps; the runtime validator enforces composite uniqueness.",
       "type": "object",
       "required": [
         "path",
@@ -232,12 +233,14 @@
         },
         "evidence": {
           "type": "array",
+          "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/evidence"
           }
         },
         "steps": {
           "type": "array",
+          "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/step"
           }

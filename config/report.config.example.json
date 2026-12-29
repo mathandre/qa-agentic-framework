@@ -59,6 +59,7 @@
     "failedCount": "Fallidos",
     "skippedCount": "Omitidos",
     "passRate": "Pass Rate",
+    "excludedFromPassRate": "Excluido de Pass Rate",
     "verdict": "Veredicto de cierre",
     "approved": "APROBADO",
     "rejected": "NO APROBADO",
